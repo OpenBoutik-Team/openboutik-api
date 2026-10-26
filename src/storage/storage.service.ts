@@ -44,25 +44,29 @@ export class StorageService {
     const isPrivate = dto.category === StorageCategory.KYC_DOCUMENT;
 
     // 3. Détection Cloudinary si variables d'environnement configurées
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-    const apiKey = process.env.CLOUDINARY_API_KEY;
-    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+    const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
     if (cloudName && apiKey && apiSecret) {
       this.logger.log(`Génération ticket Cloudinary pour ${dto.category} (${userId})`);
-      const paramsToSign = `folder=openboutik/${dto.category.toLowerCase()}&public_id=${userId}_${Date.now()}&timestamp=${timestamp}${apiSecret}`;
+      const publicId = `${userId}_${timestamp}`;
+      const folder = `openboutik/${dto.category.toLowerCase()}`;
+      // Les paramètres Cloudinary doivent être triés par ordre alphabétique : folder, public_id, timestamp
+      const paramsToSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
       const signature = crypto.createHash('sha1').update(paramsToSign).digest('hex');
 
       return {
         ticketId,
         provider: 'CLOUDINARY',
         uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`,
-        publicUrl: `https://res.cloudinary.com/${cloudName}/image/upload/openboutik/${dto.category.toLowerCase()}/${userId}_${Date.now()}`,
+        publicUrl: `https://res.cloudinary.com/${cloudName}/image/upload/${folder}/${publicId}`,
         signedParams: {
           api_key: apiKey,
           timestamp,
           signature,
-          folder: `openboutik/${dto.category.toLowerCase()}`,
+          folder,
+          public_id: publicId,
         },
         expiresAt,
         isPrivate,

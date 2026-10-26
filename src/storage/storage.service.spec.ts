@@ -77,6 +77,8 @@ describe('StorageService', () => {
         expect(ticket.uploadUrl).toContain('api.cloudinary.com');
         expect(ticket.signedParams.api_key).toBe('1234567890');
         expect(ticket.signedParams.signature).toBeDefined();
+        expect(ticket.signedParams.public_id).toBeDefined();
+        expect(ticket.publicUrl).toContain(ticket.signedParams.public_id);
       } finally {
         delete process.env.CLOUDINARY_CLOUD_NAME;
         delete process.env.CLOUDINARY_API_KEY;
