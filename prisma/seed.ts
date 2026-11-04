@@ -140,7 +140,7 @@ async function main() {
       subscriptions: {
         create: {
           plan: SubscriptionPlan.PRO,
-          priceFcfa: 15000,
+          priceFcfa: 5000,
           startDate: new Date(),
           endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           paymentProvider: PaymentProvider.WAVE,

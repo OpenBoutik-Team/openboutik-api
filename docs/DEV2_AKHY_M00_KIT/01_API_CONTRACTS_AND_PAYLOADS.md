@@ -119,7 +119,7 @@ Consolidation complète du Dashboard Marchand 360° en une seule requête :
 - `topProducts` : top ventes avec vues et volume.
 
 ### `GET /subscriptions/plans` • `POST /subscriptions/start-trial` • `POST /subscriptions/reactivate` • `POST /subscriptions/upgrade`
-- `GET /subscriptions/plans` : Grille officielle (`FREE` 0 FCFA / 3 %, `PRO` 5 000 FCFA / 0 % + sous-domaine, `PREMIUM` 15 000 FCFA / 0 % + domaine custom + BNPL).
+- `GET /subscriptions/plans` : Grille officielle (`FREE` 0 FCFA / 3 %, `PRO` 5 000 FCFA / 0 % + sous-domaine, `PREMIUM` 10 000 FCFA / 0 % + domaine custom + BNPL).
 - `POST /subscriptions/start-trial` : `{ "plan": "PRO" }` ou `"PREMIUM"`. Active 30 jours gratuits à 0 % de commission (ou renvoie `403 Forbidden` si déjà utilisé via `UsedTrialRegistry`).
 - `POST /subscriptions/reactivate` : `{ "plan": "PRO" }` ou `"PREMIUM"`. Débite le Wallet marchand et rétablit immédiatement `ACTIVE` + sous-domaine.
 

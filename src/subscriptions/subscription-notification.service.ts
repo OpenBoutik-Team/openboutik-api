@@ -57,7 +57,7 @@ export class SubscriptionNotificationService {
     const whatsappMessage =
       `✅ *[OpenBoutik] Renouvellement Réussi !*\n\n` +
       `Bonjour *${payload.shopName}*,\n` +
-      `Votre abonnement au forfait *${payload.plan}* (5 000 / 15 000 FCFA) a été renouvelé avec succès.\n\n` +
+      `Votre abonnement au forfait *${payload.plan}* (5 000 / 10 000 FCFA) a été renouvelé avec succès.\n\n` +
       `💳 Montant débité sur votre Wallet : *${payload.amountFcfa.toLocaleString()} FCFA*\n` +
       `💼 Nouveau solde disponible : *${payload.availableBalanceFcfa.toLocaleString()} FCFA*\n` +
       `📅 Prochaine échéance : *${formattedDate}*\n\n` +

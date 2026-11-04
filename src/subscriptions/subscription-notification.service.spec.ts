@@ -35,7 +35,7 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
     expect(res.recipientPhone).toBe('+221771234567');
     expect(res.whatsappMessage).toContain('Renouvellement Réussi');
     expect(res.whatsappMessage).toContain('Dakar Chic Boutique');
-    expect(res.whatsappMessage).toContain('5 000 FCFA');
+    expect(res.whatsappMessage).toMatch(/5[\s\u202F]?000 FCFA/);
     expect(res.smsMessage).toContain('5000 FCFA');
     expect(res.whatsappDirectUrl).toContain('wa.me/221771234567');
   });
@@ -46,9 +46,9 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
       shopName: 'Touba Tech Express',
       recipientPhone: '+221781234567',
       plan: SubscriptionPlan.PREMIUM,
-      amountFcfa: 15000,
+      amountFcfa: 10000,
       availableBalanceFcfa: 2000,
-      missingAmountFcfa: 13000,
+      missingAmountFcfa: 8000,
       attemptNumber: 1,
       gracePeriodEndsAt: new Date('2026-10-22T20:00:00Z'),
     };
@@ -56,7 +56,7 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
     const res = await service.notifyInsufficientFundsGracePeriod(payload);
 
     expect(res.whatsappMessage).toContain('Alerte Renouvellement');
-    expect(res.whatsappMessage).toMatch(/13[\s\u202F]?000 FCFA/);
+    expect(res.whatsappMessage).toMatch(/8[\s\u202F]?000 FCFA/);
     expect(res.whatsappMessage).toContain('Période de grâce');
     expect(res.smsMessage).toContain('Wave/OM');
     expect(res.whatsappDirectUrl).toContain('wa.me/221781234567');
@@ -68,16 +68,16 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
       shopName: 'Touba Tech Express',
       recipientPhone: '+221781234567',
       plan: SubscriptionPlan.PREMIUM,
-      amountFcfa: 15000,
+      amountFcfa: 10000,
       availableBalanceFcfa: 2000,
-      missingAmountFcfa: 13000,
+      missingAmountFcfa: 8000,
       attemptNumber: 5,
     };
 
     const res = await service.notifyGraceExpiringUrgent(payload);
 
     expect(res.whatsappMessage).toContain('DERNIER RAPPEL — Coupure dans 24h');
-    expect(res.whatsappMessage).toMatch(/13[\s\u202F]?000 FCFA/);
+    expect(res.whatsappMessage).toMatch(/8[\s\u202F]?000 FCFA/);
     expect(res.smsMessage).toContain('[OpenBoutik URGENT]');
   });
 
@@ -130,7 +130,7 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
       shopName: 'Saint-Louis Mode',
       recipientPhone: '+221789998877',
       plan: SubscriptionPlan.PREMIUM,
-      amountFcfa: 15000,
+      amountFcfa: 10000,
       availableBalanceFcfa: 3500,
       dueDate: new Date('2026-11-21T00:00:00Z'),
       isTrial: false,
@@ -141,7 +141,7 @@ describe('SubscriptionNotificationService — Alertes Dunning WhatsApp & SMS', (
 
     expect(res.whatsappMessage).toContain('Renouvellement Forfait');
     expect(res.whatsappMessage).toContain('demain');
-    expect(res.whatsappMessage).toMatch(/11[\s\u202F]?500 FCFA/);
+    expect(res.whatsappMessage).toMatch(/6[\s\u202F]?500 FCFA/);
     expect(res.whatsappMessage).toContain('Wave ou Orange Money');
     expect(res.smsMessage).toContain('Rechargez');
     expect(res.whatsappDirectUrl).toContain('wa.me/221789998877');

@@ -28,6 +28,12 @@ export interface PlanDetails {
   features: string[];
 }
 
+export const PLAN_PRICES_FCFA: Record<SubscriptionPlan, number> = {
+  [SubscriptionPlan.FREE]: 0,
+  [SubscriptionPlan.PRO]: 5000,
+  [SubscriptionPlan.PREMIUM]: 10000,
+};
+
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
@@ -95,7 +101,7 @@ export class SubscriptionsService {
       {
         plan: SubscriptionPlan.PREMIUM,
         name: 'Forfait Premium Élite (Boost Ventes, BNPL & Visibilité VIP)',
-        priceFcfa: 15000,
+        priceFcfa: PLAN_PRICES_FCFA[SubscriptionPlan.PREMIUM],
         commissionRate: 0.0,
         subdomainEnabled: true,
         features: [
@@ -157,7 +163,7 @@ export class SubscriptionsService {
 
     const now = new Date();
     const trialEndsAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // 30 jours
-    const planPriceFcfa = plan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+    const planPriceFcfa = PLAN_PRICES_FCFA[plan];
 
     const result = await this.prisma.$transaction(
       async (tx) => {
@@ -260,8 +266,7 @@ export class SubscriptionsService {
         return { success: true, message: 'Plan gratuit, aucun prélèvement requis.' };
       }
 
-      const planPriceFcfa =
-        shop.subscriptionPlan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+      const planPriceFcfa = PLAN_PRICES_FCFA[shop.subscriptionPlan];
       const now = new Date();
       const availableBalance = shop.wallet.availableBalanceFcfa;
 
@@ -643,8 +648,7 @@ export class SubscriptionsService {
           1,
           Math.ceil((dueDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)),
         );
-        const planPriceFcfa =
-          shop.subscriptionPlan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+        const planPriceFcfa = PLAN_PRICES_FCFA[shop.subscriptionPlan];
         const recipientPhone =
           shop.whatsappNumber || (shop as any).owner?.phone || '';
 
@@ -733,8 +737,7 @@ export class SubscriptionsService {
 
     if (!isPastDue && !isExpiredTrial) return null;
 
-    const planPriceFcfa =
-      shop.subscriptionPlan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+    const planPriceFcfa = PLAN_PRICES_FCFA[shop.subscriptionPlan];
 
     if (shop.wallet.availableBalanceFcfa >= planPriceFcfa) {
       this.logger.log(
@@ -763,7 +766,7 @@ export class SubscriptionsService {
       throw new NotFoundException('Boutique introuvable');
     }
 
-    const planPriceFcfa = plan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+    const planPriceFcfa = PLAN_PRICES_FCFA[plan];
     const availableBalance = shop.wallet.availableBalanceFcfa;
 
     if (availableBalance < planPriceFcfa) {

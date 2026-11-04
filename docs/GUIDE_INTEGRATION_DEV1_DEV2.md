@@ -184,7 +184,7 @@ Permet une sauvegarde progressive et une reprise fluide de session interrompue.
     *Activera automatiquement la boutique (`isActive = true`) et passera `onboardingCompleted = true`.*
   * **Étape 5 — Choix du Forfait SaaS (Optionnelle) :**
     ```json
-    { "plan": "FREE" } // ou "PRO" (5 000 FCFA à 0 % com), "PREMIUM" (15 000 FCFA à 0 % com + BNPL)
+    { "plan": "FREE" } // ou "PRO" (5 000 FCFA à 0 % com), "PREMIUM" (10 000 FCFA à 0 % com + BNPL)
     ```
 
 ---
@@ -457,7 +457,7 @@ Réservé aux administrateurs de la plateforme pour la certification et les arbi
   * Retourne les 3 forfaits :
     * `FREE` : 0 FCFA/mois, 3.0 % de commission sur les ventes marketplace.
     * `PRO` : 5 000 FCFA/mois, **0 % de commission**, sous-domaine dédié (`https://nom-boutique.openboutik.sn`), Store Builder, 5 sponsors, Wakhale.
-    * `PREMIUM` : 15 000 FCFA/mois, **0 % de commission**, site dédié, paiement fractionné BNPL 3x/4x, badge Vendeur Vérifié Or, visibilité VIP.
+    * `PREMIUM` : 10 000 FCFA/mois, **0 % de commission**, site dédié, paiement fractionné BNPL 3x/4x, badge Vendeur Vérifié Or, visibilité VIP.
 * **Activer le mois d'essai gratuit de 30 jours (0 % et sous-domaine offert) :**
   * `POST /subscriptions/start-trial`
   * **Headers :** `Authorization: Bearer <vendeur_token>`

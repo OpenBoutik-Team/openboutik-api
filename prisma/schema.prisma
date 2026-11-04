@@ -287,7 +287,7 @@ model Subscription {
   
   plan              SubscriptionPlan
   status            SubscriptionStatus @default(ACTIVE)
-  priceFcfa         Int                // Montant en FCFA (ex: 15000 pour PRO)
+  priceFcfa         Int                // Montant en FCFA (ex: 5000 pour PRO, 10000 pour PREMIUM)
   
   startDate         DateTime           @default(now())
   endDate           DateTime

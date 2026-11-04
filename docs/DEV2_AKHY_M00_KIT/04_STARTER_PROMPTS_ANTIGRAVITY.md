@@ -66,7 +66,7 @@ Fonctionnalités métier obligatoires :
    - Affiche la carte KPI d'économies réalisées (`salesMetrics.totalCommissionSavedFcfa`), la répartition des ventes par canal (`MARKETPLACE`, `SUBDOMAIN`, `CUSTOM_DOMAIN`) et le Top 5 mensuel avec taux de conversion.
    - Si `subscriptionAndDomain.dunningAlert.isPastDue === true`, affiche un bandeau rouge persistant en haut de toutes les pages avec le compte à rebours avant fin de période de grâce (`gracePeriodEndsAt`), le numéro de relance (`retryCount`/6) et un bouton 1-clic « Recharger et Régulariser ».
 2. Abonnements & Essai Gratuit 30 Jours (`/dashboard/billing`) :
-   - Comparatif des 3 forfaits (`GET /subscriptions/plans` : FREE 3%, PRO 5 000 FCFA 0%, PREMIUM 15 000 FCFA 0%).
+   - Comparatif des 3 forfaits (`GET /subscriptions/plans` : FREE 3%, PRO 5 000 FCFA 0%, PREMIUM 10 000 FCFA 0%).
    - Bouton « Activer mes 30 jours d'essai gratuit » appelant `POST /subscriptions/start-trial` (gestion explicite de l'erreur 403 anti-fraude `UsedTrialRegistry`).
    - Bouton de réactivation / changement de plan (`POST /subscriptions/reactivate`).
 3. Portefeuille, Recharge & Bouclier KYC CNI (`/dashboard/wallet`) :

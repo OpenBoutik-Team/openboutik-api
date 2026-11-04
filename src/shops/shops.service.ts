@@ -16,6 +16,7 @@ import { SetVacationDto } from './dto/set-vacation.dto';
 import { UpdateShopCustomizationDto } from './dto/customization.dto';
 import { CreateShopSponsorDto, UpdateShopSponsorDto } from './dto/sponsor.dto';
 import { isReservedSlug } from './constants/reserved-slugs';
+import { PLAN_PRICES_FCFA } from '../subscriptions/subscriptions.service';
 import {
   Prisma,
   OrderStatus,
@@ -1302,7 +1303,7 @@ export class ShopsService {
     );
 
     const planPriceFcfa =
-      shop.subscriptionPlan === SubscriptionPlan.PREMIUM ? 15000 : 5000;
+      PLAN_PRICES_FCFA[shop.subscriptionPlan] || 5000;
     const isPastDue = shop.subscriptionStatus === SubscriptionStatus.PAST_DUE;
     const dunningAlert = isPastDue
       ? {

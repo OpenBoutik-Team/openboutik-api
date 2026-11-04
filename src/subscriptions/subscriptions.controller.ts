@@ -34,7 +34,7 @@ export class SubscriptionsController {
   @ApiOperation({
     summary: 'Grille tarifaire des abonnements SaaS marchands (Phase 5)',
     description:
-      'Renvoie les forfaits (FREE à 3% sur marketplace, PRO à 5 000 FCFA à 0% avec sous-domaine, PREMIUM à 15 000 FCFA avec domaine custom et BNPL).',
+      'Renvoie les forfaits (FREE à 3% sur marketplace, PRO à 5 000 FCFA à 0% avec sous-domaine, PREMIUM à 10 000 FCFA avec domaine custom et BNPL).',
   })
   @ApiResponse({
     status: 200,
