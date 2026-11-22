@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ChatGateway } from './chat.gateway';
 import { OrderStatus } from '../generated/prisma/client';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
 
 @Injectable()
 export class MessagesService {
@@ -47,25 +48,34 @@ export class MessagesService {
       throw new NotFoundException('Destinataire introuvable');
     }
 
-    // Vérification de la commande pour l'anti-fuite
+    // Vérification stricte de la commande pour l'anti-fuite : l'expéditeur et le destinataire doivent être les vrais acteurs de cette commande
     let shouldAllowPhone = false;
 
     if (dto.orderId) {
       const order = await this.prisma.order.findUnique({
         where: { id: dto.orderId },
+        include: {
+          shop: {
+            select: { ownerId: true },
+          },
+        },
       });
 
-      if (
-        order &&
-        (
-          [
-            OrderStatus.PAID_ESCROW,
-            OrderStatus.PREPARING,
-            OrderStatus.SHIPPED_TIAK_TIAK,
-            OrderStatus.DELIVERED_CONFIRMED,
-          ] as OrderStatus[]
-        ).includes(order.status)
-      ) {
+      const paidStatuses: OrderStatus[] = [
+        OrderStatus.PAID_ESCROW,
+        OrderStatus.PREPARING,
+        OrderStatus.SHIPPED_TIAK_TIAK,
+        OrderStatus.DELIVERED_CONFIRMED,
+      ];
+
+      const isParticipantPair =
+        Boolean(order) &&
+        ((order!.clientId === senderId &&
+          (!order!.shop || order!.shop.ownerId === dto.receiverId)) ||
+          (order!.clientId === dto.receiverId &&
+            (!order!.shop || order!.shop.ownerId === senderId)));
+
+      if (order && isParticipantPair && paidStatuses.includes(order.status)) {
         shouldAllowPhone = true;
       }
     }
@@ -104,15 +114,16 @@ export class MessagesService {
   }
 
   /**
-   * 2. Lister toutes les conversations actives de l'utilisateur
+   * 2. Lister les conversations actives de l'utilisateur (plafonné anti-OOM)
    */
   async getConversations(userId: string) {
-    // Récupération de tous les messages impliquant l'utilisateur
+    // Récupération bornée des messages récents impliquant l'utilisateur
     const allMessages = await this.prisma.message.findMany({
       where: {
         OR: [{ senderId: userId }, { receiverId: userId }],
       },
       orderBy: { createdAt: 'desc' },
+      take: 500,
       include: {
         sender: {
           select: { id: true, fullName: true, role: true },
@@ -163,9 +174,15 @@ export class MessagesService {
   }
 
   /**
-   * 3. Récupérer le fil de discussion complet entre deux utilisateurs (BOLA strict)
+   * 3. Récupérer le fil de discussion entre deux utilisateurs (BOLA strict + pagination plafonnée)
    */
-  async getThread(userId: string, otherUserId: string) {
+  async getThread(
+    userId: string,
+    otherUserId: string,
+    page?: number,
+    limit?: number,
+  ) {
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 100);
     const messages = await this.prisma.message.findMany({
       where: {
         OR: [
@@ -173,6 +190,8 @@ export class MessagesService {
           { senderId: otherUserId, receiverId: userId },
         ],
       },
+      skip,
+      take: safeLimit,
       orderBy: { createdAt: 'asc' },
       include: {
         sender: {

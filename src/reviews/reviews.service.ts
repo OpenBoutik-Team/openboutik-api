@@ -106,6 +106,7 @@ export class ReviewsService {
         },
       },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
 
     const totalReviews = reviews.length;

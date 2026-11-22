@@ -14,6 +14,7 @@ import {
   DisputeStatus,
   Role,
 } from '../generated/prisma/client';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
 
 @Injectable()
 export class DisputesService {
@@ -144,16 +145,20 @@ export class DisputesService {
   }
 
   /**
-   * Liste complète des litiges pour le back-office Super-Admin
+   * Liste paginée des litiges pour le back-office Super-Admin
    */
-  async getAllDisputes(status?: DisputeStatus) {
+  async getAllDisputes(status?: DisputeStatus, page?: number, limit?: number) {
     const where: Prisma.DisputeWhereInput = {};
     if (status) {
       where.status = status;
     }
 
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
+
     return this.prisma.dispute.findMany({
       where,
+      skip,
+      take: safeLimit,
       include: {
         order: {
           include: {
@@ -173,7 +178,7 @@ export class DisputesService {
   }
 
   /**
-   * Consultation détaillée d'un dossier de litige
+   * Consultation détaillée d'un dossier de litige (protection PII boutique & OTP)
    */
   async getDisputeById(disputeId: string, userId: string, role: Role) {
     const dispute = await this.prisma.dispute.findUnique({
@@ -181,7 +186,18 @@ export class DisputesService {
       include: {
         order: {
           include: {
-            shop: true,
+            shop: {
+              select: {
+                id: true,
+                ownerId: true,
+                name: true,
+                slug: true,
+                logoUrl: true,
+                whatsappNumber: true,
+                city: true,
+                isVerified: true,
+              },
+            },
             escrow: true,
             items: true,
           },
@@ -207,11 +223,19 @@ export class DisputesService {
       throw new ForbiddenException('Accès refusé : ce litige ne concerne pas votre boutique');
     }
 
+    if (role === Role.VENDOR && dispute.order) {
+      const { deliveryConfirmationCode: _otp, ...safeOrder } = dispute.order;
+      return {
+        ...dispute,
+        order: safeOrder,
+      };
+    }
+
     return dispute;
   }
 
   /**
-   * Arbitrage officiel par le Super-Admin (Équipe Dev OpenBoutik)
+   * Arbitrage officiel par le Super-Admin avec verrouillage atomique SQL anti-double-arbitrage
    */
   async arbitrateDispute(
     superAdminId: string,
@@ -237,111 +261,128 @@ export class DisputesService {
 
     const now = new Date();
 
-    const resolved = await this.prisma.$transaction(async (tx) => {
-      if (dto.decision === DisputeDecision.REFUND_CLIENT) {
-        // --- CAS 1 : REMBOURSEMENT DU CLIENT ---
-        const updatedDispute = await tx.dispute.update({
-          where: { id: dispute.id },
-          data: {
-            status: DisputeStatus.RESOLVED_REFUND_CLIENT,
-            arbitratedById: superAdminId,
-            decisionNotes: dto.decisionNotes,
-            resolvedAt: now,
-          },
-        });
-
-        await tx.order.update({
-          where: { id: dispute.orderId },
-          data: { status: OrderStatus.REFUNDED },
-        });
-
-        await tx.escrowTransaction.update({
-          where: { orderId: dispute.orderId },
-          data: {
-            status: EscrowStatus.REFUNDED_TO_CLIENT,
-            refundedAt: now,
-          },
-        });
-
-        // Déduction des fonds bloqués du vendeur (l'argent n'est jamais versé au marchand)
-        await tx.vendorWallet.update({
-          where: { shopId: dispute.order.shopId },
-          data: {
-            escrowBalanceFcfa: { decrement: dispute.order.netVendorAmountFcfa },
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            userId: superAdminId,
-            action: 'DISPUTE_ARBITRATED_REFUND_CLIENT',
-            entityType: 'DISPUTE',
-            entityId: dispute.id,
-            metadata: {
-              orderNumber: dispute.order.orderNumber,
-              refundAmountFcfa: dispute.order.totalAmountFcfa,
-              notes: dto.decisionNotes,
+    try {
+      const resolved = await this.prisma.$transaction(async (tx) => {
+        if (dto.decision === DisputeDecision.REFUND_CLIENT) {
+          // --- CAS 1 : REMBOURSEMENT DU CLIENT (garde SQL sur statut ouvert) ---
+          const updatedDispute = await tx.dispute.update({
+            where: {
+              id: dispute.id,
+              status: { in: [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW] },
             },
-          },
-        });
-
-        return updatedDispute;
-      } else {
-        // --- CAS 2 : LIBÉRATION VERS LE MARCHAND ---
-        const updatedDispute = await tx.dispute.update({
-          where: { id: dispute.id },
-          data: {
-            status: DisputeStatus.RESOLVED_RELEASE_VENDOR,
-            arbitratedById: superAdminId,
-            decisionNotes: dto.decisionNotes,
-            resolvedAt: now,
-          },
-        });
-
-        await tx.order.update({
-          where: { id: dispute.orderId },
-          data: {
-            status: OrderStatus.DELIVERED_CONFIRMED,
-            deliveredAt: now,
-          },
-        });
-
-        await tx.escrowTransaction.update({
-          where: { orderId: dispute.orderId },
-          data: {
-            status: EscrowStatus.RELEASED_TO_VENDOR,
-            releasedAt: now,
-          },
-        });
-
-        // Libération des fonds vers le solde disponible du vendeur
-        await tx.vendorWallet.update({
-          where: { shopId: dispute.order.shopId },
-          data: {
-            escrowBalanceFcfa: { decrement: dispute.order.netVendorAmountFcfa },
-            availableBalanceFcfa: { increment: dispute.order.netVendorAmountFcfa },
-            totalEarnedFcfa: { increment: dispute.order.netVendorAmountFcfa },
-          },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            userId: superAdminId,
-            action: 'DISPUTE_ARBITRATED_RELEASE_VENDOR',
-            entityType: 'DISPUTE',
-            entityId: dispute.id,
-            metadata: {
-              orderNumber: dispute.order.orderNumber,
-              netVendorAmountFcfa: dispute.order.netVendorAmountFcfa,
-              notes: dto.decisionNotes,
+            data: {
+              status: DisputeStatus.RESOLVED_REFUND_CLIENT,
+              arbitratedById: superAdminId,
+              decisionNotes: dto.decisionNotes,
+              resolvedAt: now,
             },
-          },
-        });
+          });
 
-        return updatedDispute;
+          await tx.order.update({
+            where: { id: dispute.orderId },
+            data: { status: OrderStatus.REFUNDED },
+          });
+
+          await tx.escrowTransaction.update({
+            where: { orderId: dispute.orderId },
+            data: {
+              status: EscrowStatus.REFUNDED_TO_CLIENT,
+              refundedAt: now,
+            },
+          });
+
+          // Déduction des fonds bloqués du vendeur (l'argent n'est jamais versé au marchand)
+          await tx.vendorWallet.update({
+            where: { shopId: dispute.order.shopId },
+            data: {
+              escrowBalanceFcfa: { decrement: dispute.order.netVendorAmountFcfa },
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              userId: superAdminId,
+              action: 'DISPUTE_ARBITRATED_REFUND_CLIENT',
+              entityType: 'DISPUTE',
+              entityId: dispute.id,
+              metadata: {
+                orderNumber: dispute.order.orderNumber,
+                refundAmountFcfa: dispute.order.totalAmountFcfa,
+                notes: dto.decisionNotes,
+              },
+            },
+          });
+
+          return updatedDispute;
+        } else {
+          // --- CAS 2 : LIBÉRATION VERS LE MARCHAND (garde SQL sur statut ouvert) ---
+          const updatedDispute = await tx.dispute.update({
+            where: {
+              id: dispute.id,
+              status: { in: [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW] },
+            },
+            data: {
+              status: DisputeStatus.RESOLVED_RELEASE_VENDOR,
+              arbitratedById: superAdminId,
+              decisionNotes: dto.decisionNotes,
+              resolvedAt: now,
+            },
+          });
+
+          await tx.order.update({
+            where: { id: dispute.orderId },
+            data: {
+              status: OrderStatus.DELIVERED_CONFIRMED,
+              deliveredAt: now,
+            },
+          });
+
+          await tx.escrowTransaction.update({
+            where: { orderId: dispute.orderId },
+            data: {
+              status: EscrowStatus.RELEASED_TO_VENDOR,
+              releasedAt: now,
+            },
+          });
+
+          // Libération des fonds vers le solde disponible du vendeur
+          await tx.vendorWallet.update({
+            where: { shopId: dispute.order.shopId },
+            data: {
+              escrowBalanceFcfa: { decrement: dispute.order.netVendorAmountFcfa },
+              availableBalanceFcfa: { increment: dispute.order.netVendorAmountFcfa },
+              totalEarnedFcfa: { increment: dispute.order.netVendorAmountFcfa },
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              userId: superAdminId,
+              action: 'DISPUTE_ARBITRATED_RELEASE_VENDOR',
+              entityType: 'DISPUTE',
+              entityId: dispute.id,
+              metadata: {
+                orderNumber: dispute.order.orderNumber,
+                netVendorAmountFcfa: dispute.order.netVendorAmountFcfa,
+                notes: dto.decisionNotes,
+              },
+            },
+          });
+
+          return updatedDispute;
+        }
+      }, { maxWait: 20000, timeout: 30000 });
+
+      return resolved;
+    } catch (err: unknown) {
+      const prismaErr =
+        err && typeof err === 'object' ? (err as { code?: string }) : null;
+      if (prismaErr?.code === 'P2025') {
+        throw new BadRequestException(
+          'Ce litige a déjà été arbitré et clôturé par une requête concurrente',
+        );
       }
-    }, { maxWait: 20000, timeout: 30000 });
-
-    return resolved;
+      throw err;
+    }
   }
 }

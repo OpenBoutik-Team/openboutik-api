@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { InitBnplDto } from './dto/init-bnpl.dto';
 import { SubmitKycDto } from './dto/submit-kyc.dto';
@@ -17,6 +18,8 @@ import {
   InstallmentPaymentStatus,
   Role,
 } from '../generated/prisma/client';
+import { isProduction } from '../common/config/security-config';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
 
 @Injectable()
 export class BnplService {
@@ -233,9 +236,15 @@ export class BnplService {
   }
 
   /**
-   * 4. Payer une échéance mensuelle
+   * 4. Payer une échéance mensuelle (verrouillage production + garde atomique anti-double-paiement)
    */
   async payInstallment(userId: string, installmentId: string) {
+    if (isProduction() && process.env.ALLOW_SANDBOX_BNPL_PAY !== 'true') {
+      throw new ForbiddenException(
+        'Le règlement direct simulé d’échéance BNPL est désactivé en production. Passez par une transaction Mobile Money vérifiée.',
+      );
+    }
+
     const installment = await this.prisma.installmentPayment.findUnique({
       where: { id: installmentId },
       include: {
@@ -269,103 +278,122 @@ export class BnplService {
 
     const { plan } = installment;
     const { order } = plan;
+    const txRef = `BNPL_TX_${Date.now()}_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      // 1. Mettre à jour l'échéance en PAID
-      const updatedInstallment = await tx.installmentPayment.update({
-        where: { id: installment.id },
-        data: {
-          status: InstallmentPaymentStatus.PAID,
-          paidAt: new Date(),
-          paymentTransactionId: `BNPL_TX_${Date.now()}`,
-        },
-      });
-
-      // 2. Mettre à jour les montants du plan
-      const newPaidAmount = plan.paidAmountFcfa + installment.amountFcfa;
-      const newRemainingAmount =
-        plan.remainingAmountFcfa - installment.amountFcfa;
-
-      // Vérifier si toutes les échéances du plan sont réglées
-      const isCompleted = newRemainingAmount <= 0;
-
-      const updatedPlan = await tx.installmentPlan.update({
-        where: { id: plan.id },
-        data: {
-          paidAmountFcfa: newPaidAmount,
-          remainingAmountFcfa: newRemainingAmount,
-          status: isCompleted
-            ? InstallmentPlanStatus.COMPLETED
-            : plan.status === InstallmentPlanStatus.OVERDUE
-            ? InstallmentPlanStatus.ACTIVE
-            : plan.status,
-        },
-        include: {
-          payments: { orderBy: { installmentNumber: 'asc' } },
-        },
-      });
-
-      // 3. Si c'est la 1ère échéance, valider la commande et bloquer les fonds en séquestre
-      if (installment.installmentNumber === 1) {
-        await tx.order.update({
-          where: { id: order.id },
-          data: { status: OrderStatus.PAID_ESCROW },
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        // 1. Mettre à jour l'échéance en PAID avec garde SQL sur statut non payé
+        const updatedInstallment = await tx.installmentPayment.update({
+          where: {
+            id: installment.id,
+            status: { not: InstallmentPaymentStatus.PAID },
+          },
+          data: {
+            status: InstallmentPaymentStatus.PAID,
+            paidAt: new Date(),
+            paymentTransactionId: txRef,
+          },
         });
 
-        if (order.escrow) {
-          await tx.escrowTransaction.update({
-            where: { id: order.escrow.id },
-            data: { status: EscrowStatus.HELD_IN_ESCROW },
+        // 2. Mettre à jour les montants du plan
+        const newPaidAmount = plan.paidAmountFcfa + installment.amountFcfa;
+        const newRemainingAmount = Math.max(
+          0,
+          plan.remainingAmountFcfa - installment.amountFcfa,
+        );
+
+        const isCompleted = newRemainingAmount <= 0;
+
+        const updatedPlan = await tx.installmentPlan.update({
+          where: { id: plan.id },
+          data: {
+            paidAmountFcfa: newPaidAmount,
+            remainingAmountFcfa: newRemainingAmount,
+            status: isCompleted
+              ? InstallmentPlanStatus.COMPLETED
+              : plan.status === InstallmentPlanStatus.OVERDUE
+                ? InstallmentPlanStatus.ACTIVE
+                : plan.status,
+          },
+          include: {
+            payments: { orderBy: { installmentNumber: 'asc' } },
+          },
+        });
+
+        // 3. Si c'est la 1ère échéance, valider la commande et bloquer les fonds en séquestre
+        if (installment.installmentNumber === 1) {
+          await tx.order.update({
+            where: { id: order.id },
+            data: { status: OrderStatus.PAID_ESCROW },
           });
-        } else {
-          await tx.escrowTransaction.create({
-            data: {
-              orderId: order.id,
-              totalAmountFcfa: order.totalAmountFcfa,
-              commissionAmountFcfa: order.commissionAmountFcfa,
-              netVendorAmountFcfa: order.netVendorAmountFcfa,
-              paymentProvider: 'WAVE',
-              status: EscrowStatus.HELD_IN_ESCROW,
-            },
-          });
+
+          if (order.escrow) {
+            await tx.escrowTransaction.update({
+              where: { id: order.escrow.id },
+              data: { status: EscrowStatus.HELD_IN_ESCROW },
+            });
+          } else {
+            await tx.escrowTransaction.create({
+              data: {
+                orderId: order.id,
+                totalAmountFcfa: order.totalAmountFcfa,
+                commissionAmountFcfa: order.commissionAmountFcfa,
+                netVendorAmountFcfa: order.netVendorAmountFcfa,
+                paymentProvider: 'WAVE',
+                status: EscrowStatus.HELD_IN_ESCROW,
+              },
+            });
+          }
+
+          if (order.shop.wallet) {
+            await tx.vendorWallet.update({
+              where: { id: order.shop.wallet.id },
+              data: {
+                escrowBalanceFcfa: { increment: order.netVendorAmountFcfa },
+              },
+            });
+          }
+
+          if (tx.orderTracking) {
+            await tx.orderTracking.create({
+              data: {
+                orderId: order.id,
+                statusStep: OrderStatus.PAID_ESCROW,
+                title: 'Premier versement BNPL validé',
+                comment: `Premier paiement de ${installment.amountFcfa} FCFA effectué. Commande passée en préparation et fonds séquestrés.`,
+              },
+            });
+          }
         }
 
-        if (order.shop.wallet) {
-          await tx.vendorWallet.update({
-            where: { id: order.shop.wallet.id },
-            data: {
-              escrowBalanceFcfa: { increment: order.netVendorAmountFcfa },
-            },
-          });
-        }
+        return {
+          installment: updatedInstallment,
+          plan: updatedPlan,
+        };
+      });
 
-        if (tx.orderTracking) {
-          await tx.orderTracking.create({
-            data: {
-              orderId: order.id,
-              statusStep: OrderStatus.PAID_ESCROW,
-              title: 'Premier versement BNPL validé',
-              comment: `Premier paiement de ${installment.amountFcfa} FCFA effectué. Commande passée en préparation et fonds séquestrés.`,
-            },
-          });
-        }
+      return result;
+    } catch (err: unknown) {
+      const prismaErr =
+        err && typeof err === 'object' ? (err as { code?: string }) : null;
+      if (prismaErr?.code === 'P2025') {
+        throw new BadRequestException(
+          'Cette échéance a déjà été réglée par une requête concurrente.',
+        );
       }
-
-      return {
-        installment: updatedInstallment,
-        plan: updatedPlan,
-      };
-    });
-
-    return result;
+      throw err;
+    }
   }
 
   /**
-   * 5. Consulter mes plans BNPL (Acheteur)
+   * 5. Consulter mes plans BNPL (Acheteur — paginé)
    */
-  async getMyPlans(userId: string) {
+  async getMyPlans(userId: string, page?: number, limit?: number) {
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
     return this.prisma.installmentPlan.findMany({
       where: { userId },
+      skip,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
       include: {
         payments: { orderBy: { installmentNumber: 'asc' } },
@@ -390,7 +418,7 @@ export class BnplService {
   }
 
   /**
-   * 6. Consulter le détail d'un plan BNPL (Acheteur, Commerçant ou Admin)
+   * 6. Consulter le détail d'un plan BNPL (Acheteur, Commerçant ou Admin — protection PII & OTP)
    */
   async getPlanById(userId: string, userRole: Role, planId: string) {
     const plan = await this.prisma.installmentPlan.findUnique({
@@ -398,7 +426,18 @@ export class BnplService {
       include: {
         payments: { orderBy: { installmentNumber: 'asc' } },
         order: true,
-        shop: true,
+        shop: {
+          select: {
+            id: true,
+            ownerId: true,
+            name: true,
+            slug: true,
+            logoUrl: true,
+            whatsappNumber: true,
+            city: true,
+            isVerified: true,
+          },
+        },
         user: {
           select: {
             id: true,
@@ -422,6 +461,14 @@ export class BnplService {
       throw new ForbiddenException(
         'Accès refusé aux informations de ce plan BNPL.',
       );
+    }
+
+    if (userRole === Role.VENDOR && plan.order) {
+      const { deliveryConfirmationCode: _otp, ...safeOrder } = plan.order;
+      return {
+        ...plan,
+        order: safeOrder,
+      };
     }
 
     return plan;

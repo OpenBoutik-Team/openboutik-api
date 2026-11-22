@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -13,6 +14,7 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { MessagesService } from './messages.service';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -70,15 +72,19 @@ export class MessagesController {
     name: 'otherUserId',
     description: 'Identifiant UUID de l’interlocuteur',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
-    description: 'Fil de discussion complet',
+    description: 'Fil de discussion paginé',
   })
   async getThread(
     @CurrentUser('id') userId: string,
     @Param('otherUserId') otherUserId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
   ) {
-    return this.messagesService.getThread(userId, otherUserId);
+    return this.messagesService.getThread(userId, otherUserId, page, limit);
   }
 
   @Patch('messages/read/:otherUserId')

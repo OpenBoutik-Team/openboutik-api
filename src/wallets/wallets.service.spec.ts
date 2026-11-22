@@ -156,5 +156,22 @@ describe('WalletsService (Unit Tests)', () => {
         }),
       );
     });
+
+    it('doit bloquer topupWallet simulé en production (fail-closed P0)', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      delete process.env.ALLOW_SANDBOX_TOPUP;
+      try {
+        await expect(
+          service.topupWallet('vendor-uuid-1', {
+            amountFcfa: 500000,
+            provider: PaymentProvider.WAVE,
+            phone: '+221771234567',
+          }),
+        ).rejects.toThrow(ForbiddenException);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    });
   });
 });

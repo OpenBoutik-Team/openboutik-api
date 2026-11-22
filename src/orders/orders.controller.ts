@@ -20,6 +20,7 @@ import {
   ApiQuery,
   ApiParam,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { OrdersService } from './orders.service';
 import { CheckoutDto } from './dto/checkout.dto';
@@ -63,21 +64,27 @@ export class OrdersController {
   @Roles(Role.CLIENT)
   @ApiOperation({
     summary: 'Historique des commandes de l’acheteur connecté (Dev 1 - Marketplace)',
-    description: 'Renvoie toutes les commandes passées par le client avec leurs statuts, suivis Tiak-Tiak et codes de confirmation.',
+    description: 'Renvoie les commandes passées par le client (paginées) avec leurs statuts, suivis Tiak-Tiak et codes de confirmation.',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
     description: 'Historique des commandes récupéré avec succès',
   })
-  async getClientOrders(@CurrentUser('id') clientId: string) {
-    return this.ordersService.getClientOrders(clientId);
+  async getClientOrders(
+    @CurrentUser('id') clientId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.ordersService.getClientOrders(clientId, page, limit);
   }
 
   @Get('vendor/me')
   @Roles(Role.VENDOR)
   @ApiOperation({
     summary: 'Commandes reçues par la boutique du marchand connecté (Dev 2 - Espace Vendeur)',
-    description: 'Liste des commandes à préparer, expédiées ou livrées pour la boutique du vendeur.',
+    description: 'Liste paginée des commandes à préparer, expédiées ou livrées pour la boutique du vendeur (sans le code OTP secret du client).',
   })
   @ApiQuery({
     name: 'status',
@@ -85,6 +92,8 @@ export class OrdersController {
     enum: OrderStatus,
     description: 'Filtrer par statut (ex: PAID_ESCROW, SHIPPED_TIAK_TIAK)',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
     description: 'Commandes vendeur récupérées avec succès',
@@ -92,8 +101,10 @@ export class OrdersController {
   async getVendorOrders(
     @CurrentUser('id') vendorId: string,
     @Query('status') status?: OrderStatus,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
   ) {
-    return this.ordersService.getVendorOrders(vendorId, status);
+    return this.ordersService.getVendorOrders(vendorId, status, page, limit);
   }
 
   @Get(':id')
@@ -170,6 +181,7 @@ export class OrdersController {
   }
 
   @Post(':id/confirm-delivery')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Confirmer la réception et débloquer les fonds du séquestre (Client ou Vendeur/Livreur)',
@@ -231,9 +243,10 @@ export class OrdersController {
   async addOrderNote(
     @Param('id') orderId: string,
     @CurrentUser('id') vendorId: string,
+    @CurrentUser('role') role: Role,
     @Body() dto: CreateOrderNoteDto,
   ) {
-    return this.ordersService.addOrderNote(orderId, vendorId, dto);
+    return this.ordersService.addOrderNote(orderId, vendorId, dto, role);
   }
 
   @Get(':id/notes')

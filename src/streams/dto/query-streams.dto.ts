@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional, IsString, IsInt, Min } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsInt, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { StreamType, StreamStatus } from '../../generated/prisma/client';
 
@@ -38,12 +38,14 @@ export class QueryStreamsDto {
   page?: number = 1;
 
   @ApiPropertyOptional({
-    description: 'Nombre de résultats par page',
+    description: 'Nombre de résultats par page (max 100)',
     default: 20,
+    maximum: 100,
   })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 20;
 }

@@ -103,6 +103,7 @@ export class WishlistService {
     const items = await this.prisma.wishlist.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      take: 100,
       include: {
         product: {
           include: {

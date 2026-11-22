@@ -13,6 +13,7 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { RegisterClientDto } from './dto/register-client.dto';
 import { RegisterVendorDto } from './dto/register-vendor.dto';
@@ -27,6 +28,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register/client')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
     summary: 'Inscription d’un client acheteur',
     description: 'Crée un nouveau compte client avec un numéro de téléphone sénégalais (+221...) et délivre les tokens JWT.',
@@ -44,6 +46,7 @@ export class AuthController {
   }
 
   @Post('register/vendor')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
     summary: 'Inscription d’un commerçant (vendeur SaaS)',
     description: 'Crée le compte marchand, sa boutique avec son URL personnalisée (slug) et initialise son portefeuille en transaction ACID.',
@@ -61,9 +64,10 @@ export class AuthController {
   }
 
   @Post('register')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({
     summary: 'Inscription vendeur (alias d’onboarding Étape 0 pour openboutik-seller)',
-    description: 'Création du compte marchand avec acceptation obligatoire des conditions générales de vente et séquestre (commission de 2 % à 4 %).',
+    description: 'Création du compte marchand avec acceptation obligatoire des conditions générales de vente et séquestre (commission de 3 % sur FREE, 0 % sur PRO/PREMIUM).',
   })
   @ApiResponse({
     status: 201,
@@ -74,6 +78,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Connexion unifiée (Client, Vendeur ou Super-Admin)',
@@ -92,6 +97,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Renouvellement des tokens JWT',

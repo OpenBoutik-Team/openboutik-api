@@ -98,6 +98,7 @@ export class CouponsService {
     return this.prisma.coupon.findMany({
       where: { shopId: shop.id },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
 

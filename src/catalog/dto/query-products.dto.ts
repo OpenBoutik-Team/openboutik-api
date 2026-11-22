@@ -1,13 +1,23 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  Max,
   Min,
 } from 'class-validator';
+
+const toOptionalBoolean = ({ value }: { value: unknown }): boolean | undefined => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean') return value;
+  const normalized = String(value).toLowerCase().trim();
+  if (normalized === 'true' || normalized === '1') return true;
+  if (normalized === 'false' || normalized === '0') return false;
+  return undefined;
+};
 
 export enum ProductSortBy {
   NEWEST = 'newest',
@@ -74,7 +84,7 @@ export class QueryProductsDto {
     description: 'Afficher uniquement les articles avec stock > 0',
   })
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(toOptionalBoolean)
   @IsBoolean()
   inStockOnly?: boolean;
 
@@ -83,7 +93,7 @@ export class QueryProductsDto {
     description: 'Afficher uniquement les articles en promotion (ayant un prix barré compareAtPriceFcfa)',
   })
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(toOptionalBoolean)
   @IsBoolean()
   onSaleOnly?: boolean;
 
@@ -111,11 +121,13 @@ export class QueryProductsDto {
   @ApiPropertyOptional({
     example: 12,
     default: 12,
-    description: 'Nombre d’articles par page',
+    maximum: 100,
+    description: 'Nombre d’articles par page (max 100)',
   })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 12;
 }

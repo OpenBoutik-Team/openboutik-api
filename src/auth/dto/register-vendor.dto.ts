@@ -40,11 +40,11 @@ export class RegisterVendorDto {
 
   @ApiProperty({
     example: true,
-    description: 'Acceptation obligatoire des conditions générales d’utilisation et des commissions de séquestre (2 % à 4 %)',
+    description: 'Acceptation obligatoire des conditions générales d’utilisation et des commissions de séquestre (3 % FREE, 0 % PRO/PREMIUM)',
   })
   @IsNotEmpty({ message: 'Vous devez accepter les conditions générales d’utilisation' })
   @IsBoolean({ message: 'L’acceptation des conditions doit être un booléen' })
-  @Equals(true, { message: 'Vous devez accepter les conditions générales et le fonctionnement du séquestre (commission de 2 % à 4 %)' })
+  @Equals(true, { message: 'Vous devez accepter les conditions générales et le fonctionnement du séquestre (commission de 3 % FREE, 0 % PRO/PREMIUM)' })
   acceptTerms: boolean;
 
   // --- Données initiales optionnelles de la boutique (Étape 1 pré-remplie si fournie) ---

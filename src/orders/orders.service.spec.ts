@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { OrdersService } from './orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
@@ -239,7 +240,7 @@ describe('OrdersService (Unit Tests)', () => {
 
       const mockRes = {
         setHeader: jest.fn(),
-      } as any;
+      } as unknown as Response;
 
       await expect(
         service.generateInvoicePdf('order-1', 'autre-client', Role.CLIENT, mockRes),
@@ -255,11 +256,51 @@ describe('OrdersService (Unit Tests)', () => {
 
       const mockRes = {
         setHeader: jest.fn(),
-      } as any;
+      } as unknown as Response;
 
       await expect(
         service.generateInvoicePdf('order-1', 'vendeur-b', Role.VENDOR, mockRes),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Sécurité P0 : Masquage du Code OTP côté Vendeur', () => {
+    it('getVendorOrders ne doit JAMAIS exposer deliveryConfirmationCode au marchand', async () => {
+      mockPrismaService.shop.findUnique.mockResolvedValue({ id: 'shop-1' });
+      mockPrismaService.order.findMany.mockResolvedValue([
+        {
+          id: 'ord-1',
+          orderNumber: 'OB-2026-ABCD1234',
+          deliveryConfirmationCode: '998877',
+          totalAmountFcfa: 25000,
+        },
+      ]);
+
+      const orders = await service.getVendorOrders('vendor-1');
+      expect(orders).toHaveLength(1);
+      expect(
+        (orders[0] as Record<string, unknown>).deliveryConfirmationCode,
+      ).toBeUndefined();
+    });
+
+    it('getOrderById doit masquer deliveryConfirmationCode pour un VENDOR mais le conserver pour le CLIENT', async () => {
+      const fakeOrder = {
+        id: 'ord-1',
+        clientId: 'client-1',
+        deliveryConfirmationCode: '445566',
+        shop: { id: 'shop-1', ownerId: 'vendor-1' },
+      };
+      mockPrismaService.order.findUnique.mockResolvedValue(fakeOrder);
+
+      const vendorView = await service.getOrderById('ord-1', 'vendor-1', Role.VENDOR);
+      expect(
+        (vendorView as Record<string, unknown>).deliveryConfirmationCode,
+      ).toBeUndefined();
+
+      const clientView = await service.getOrderById('ord-1', 'client-1', Role.CLIENT);
+      expect(
+        (clientView as Record<string, unknown>).deliveryConfirmationCode,
+      ).toBe('445566');
     });
   });
 });

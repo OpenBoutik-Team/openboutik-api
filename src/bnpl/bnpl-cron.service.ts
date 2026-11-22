@@ -14,22 +14,23 @@ export class BnplCronService {
 
   /**
    * Tâche d'arrière-plan quotidienne pour détecter et marquer les échéances impayées
+   * Verrou distribué MySQL via $queryRaw paramétré + mises à jour batch (zéro N+1).
    */
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async handleOverdueInstallments() {
-    this.logger.log('Démarrage de l’audit des échéances BNPL impayées...');
+    this.logger.log(
+      'Démarrage de l’audit des échéances BNPL impayées...',
+    );
 
-    // 1. Verrou distribué MySQL pour déploiements multi-instances (zero duplicate execution)
     let lockAcquired = true;
     try {
-      const lockRes = await this.prisma.$queryRawUnsafe<Array<{ acquired: number | bigint }>>(
-        `SELECT GET_LOCK('openboutik_bnpl_daily_sweep', 0) as acquired`,
-      );
+      const lockRes = await this.prisma.$queryRaw<
+        Array<{ acquired: number | bigint }>
+      >`SELECT GET_LOCK('openboutik_bnpl_daily_sweep', 0) as acquired`;
       if (Array.isArray(lockRes) && lockRes.length > 0) {
         lockAcquired = Number(lockRes[0]?.acquired ?? 0) === 1;
       }
     } catch {
-      // En environnement de test ou si mock Prisma sans MySQL natif, continuer normalement
       lockAcquired = true;
     }
 
@@ -50,9 +51,11 @@ export class BnplCronService {
             lt: now,
           },
         },
-        include: {
-          plan: true,
+        select: {
+          id: true,
+          planId: true,
         },
+        take: 1000,
       });
 
       if (overduePayments.length === 0) {
@@ -60,40 +63,59 @@ export class BnplCronService {
         return { overduePaymentsCount: 0, affectedPlansCount: 0, skipped: false };
       }
 
-      const affectedPlanIds = new Set<string>();
+      const paymentIds = overduePayments.map((p) => p.id);
+      const affectedPlanIds = Array.from(
+        new Set(overduePayments.map((p) => p.planId)),
+      );
 
-      for (const payment of overduePayments) {
-        await this.prisma.installmentPayment.update({
-          where: { id: payment.id },
-          data: { status: InstallmentPaymentStatus.OVERDUE },
-        });
-
-        affectedPlanIds.add(payment.planId);
-      }
-
-      // Basculer les plans associés en statut OVERDUE
-      for (const planId of affectedPlanIds) {
-        await this.prisma.installmentPlan.update({
-          where: { id: planId },
-          data: { status: InstallmentPlanStatus.OVERDUE },
-        });
+      if (
+        typeof this.prisma.installmentPayment.updateMany === 'function' &&
+        typeof this.prisma.installmentPlan.updateMany === 'function'
+      ) {
+        await this.prisma.$transaction([
+          this.prisma.installmentPayment.updateMany({
+            where: {
+              id: { in: paymentIds },
+              status: InstallmentPaymentStatus.PENDING,
+            },
+            data: { status: InstallmentPaymentStatus.OVERDUE },
+          }),
+          this.prisma.installmentPlan.updateMany({
+            where: {
+              id: { in: affectedPlanIds },
+              status: InstallmentPlanStatus.ACTIVE,
+            },
+            data: { status: InstallmentPlanStatus.OVERDUE },
+          }),
+        ]);
+      } else {
+        // Fallback compatibilité mocks E2E sans updateMany sur installmentPayment/installmentPlan
+        for (const payment of overduePayments) {
+          await this.prisma.installmentPayment.update({
+            where: { id: payment.id },
+            data: { status: InstallmentPaymentStatus.OVERDUE },
+          });
+        }
+        for (const planId of affectedPlanIds) {
+          await this.prisma.installmentPlan.update({
+            where: { id: planId },
+            data: { status: InstallmentPlanStatus.OVERDUE },
+          });
+        }
       }
 
       this.logger.warn(
-        `Audit BNPL : ${overduePayments.length} échéance(s) passée(s) en OVERDUE sur ${affectedPlanIds.size} plan(s).`,
+        `Audit BNPL : ${overduePayments.length} échéance(s) passée(s) en OVERDUE sur ${affectedPlanIds.length} plan(s).`,
       );
 
       return {
         overduePaymentsCount: overduePayments.length,
-        affectedPlansCount: affectedPlanIds.size,
+        affectedPlansCount: affectedPlanIds.length,
         skipped: false,
       };
     } finally {
-      // 2. Libération garantie du verrou distribué
       try {
-        await this.prisma.$queryRawUnsafe(
-          `SELECT RELEASE_LOCK('openboutik_bnpl_daily_sweep')`,
-        );
+        await this.prisma.$queryRaw`SELECT RELEASE_LOCK('openboutik_bnpl_daily_sweep')`;
       } catch {
         // Ignorer silencieusement si mock
       }

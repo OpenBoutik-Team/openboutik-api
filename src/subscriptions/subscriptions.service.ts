@@ -232,7 +232,7 @@ export class SubscriptionsService {
     await this.invalidateStorefrontCache(
       result.id,
       result.slug,
-      (result as any).customDomain,
+      result.customDomain,
     );
 
     return {
@@ -330,7 +330,7 @@ export class SubscriptionsService {
         );
 
         const recipientPhone =
-          shop.whatsappNumber || (shop as any).owner?.phone || '';
+          shop.whatsappNumber || shop.owner?.phone || '';
         let notification = null;
         if (recipientPhone) {
           notification = await this.notificationService.notifyRenewalSuccess({
@@ -397,7 +397,7 @@ export class SubscriptionsService {
         );
 
         const recipientPhone =
-          shop.whatsappNumber || (shop as any).owner?.phone || '';
+          shop.whatsappNumber || shop.owner?.phone || '';
         let notification = null;
         if (recipientPhone) {
           if (newRetryCount >= 4) {
@@ -465,7 +465,7 @@ export class SubscriptionsService {
       );
 
       const recipientPhone =
-        shop.whatsappNumber || (shop as any).owner?.phone || '';
+        shop.whatsappNumber || shop.owner?.phone || '';
       let notification = null;
       if (recipientPhone) {
         notification =
@@ -495,7 +495,7 @@ export class SubscriptionsService {
     if (existingTx) {
       const res = await execute(existingTx);
       if (res?.shop) {
-        await this.invalidateStorefrontCache(res.shop.id, res.shop.slug, (res.shop as any).customDomain);
+        await this.invalidateStorefrontCache(res.shop.id, res.shop.slug, res.shop.customDomain);
       } else {
         await this.invalidateStorefrontCache(shopId);
       }
@@ -507,7 +507,7 @@ export class SubscriptionsService {
       timeout: 30000,
     });
     if (res?.shop) {
-      await this.invalidateStorefrontCache(res.shop.id, res.shop.slug, (res.shop as any).customDomain);
+      await this.invalidateStorefrontCache(res.shop.id, res.shop.slug, res.shop.customDomain);
     } else {
       await this.invalidateStorefrontCache(shopId);
     }
@@ -558,9 +558,10 @@ export class SubscriptionsService {
       try {
         const res = await this.attemptSubscriptionCharge(shopId);
         results.push({ shopId, ...res });
-      } catch (err: any) {
-        this.logger.error(`Erreur lors du traitement de la boutique ${shopId}: ${err.message}`);
-        results.push({ shopId, success: false, error: err.message });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.error(`Erreur lors du traitement de la boutique ${shopId}: ${message}`);
+        results.push({ shopId, success: false, error: message });
       }
     }
 
@@ -650,7 +651,7 @@ export class SubscriptionsService {
         );
         const planPriceFcfa = PLAN_PRICES_FCFA[shop.subscriptionPlan];
         const recipientPhone =
-          shop.whatsappNumber || (shop as any).owner?.phone || '';
+          shop.whatsappNumber || shop.owner?.phone || '';
 
         if (!recipientPhone) {
           this.logger.warn(
@@ -704,9 +705,10 @@ export class SubscriptionsService {
           isTrial,
           notification,
         });
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
         this.logger.error(
-          `Erreur lors de l'envoi du rappel préventif pour la boutique ${shop.id}: ${err.message}`,
+          `Erreur lors de l'envoi du rappel préventif pour la boutique ${shop.id}: ${message}`,
         );
       }
     }
@@ -780,13 +782,19 @@ export class SubscriptionsService {
 
     const result = await this.prisma.$transaction(
       async (tx) => {
-        // Débit Wallet
-        await tx.vendorWallet.update({
+        // Débit Wallet avec garde atomique anti-solde-négatif
+        const updatedWallet = await tx.vendorWallet.update({
           where: { id: shop.wallet!.id },
           data: {
             availableBalanceFcfa: { decrement: planPriceFcfa },
           },
         });
+
+        if (updatedWallet.availableBalanceFcfa < 0) {
+          throw new BadRequestException(
+            'Solde insuffisant lors du prélèvement concurrent de votre abonnement.',
+          );
+        }
 
         // Journal de facturation
         await tx.subscriptionBillingLog.create({
@@ -796,8 +804,8 @@ export class SubscriptionsService {
             amountFcfa: planPriceFcfa,
             attemptNumber: 1,
             status: BillingAttemptStatus.MANUAL_REACTIVATION,
-            walletBalanceBeforeFcfa: availableBalance,
-            walletBalanceAfterFcfa: availableBalance - planPriceFcfa,
+            walletBalanceBeforeFcfa: updatedWallet.availableBalanceFcfa + planPriceFcfa,
+            walletBalanceAfterFcfa: updatedWallet.availableBalanceFcfa,
           },
         });
 
@@ -843,7 +851,7 @@ export class SubscriptionsService {
     await this.invalidateStorefrontCache(
       result.id,
       result.slug,
-      (result as any).customDomain,
+      result.customDomain,
     );
 
     return {

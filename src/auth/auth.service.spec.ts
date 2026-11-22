@@ -9,9 +9,21 @@ import * as bcrypt from 'bcryptjs';
 
 describe('AuthService (Unit Tests)', () => {
   let authService: AuthService;
-  let mockPrismaService: any;
-  let mockUsersService: any;
-  let mockJwtService: any;
+  let mockPrismaService: {
+    user: { create: jest.Mock; findUnique: jest.Mock };
+    shop: { findUnique: jest.Mock; create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let mockUsersService: {
+    findByPhone: jest.Mock;
+    findByEmail: jest.Mock;
+    findById: jest.Mock;
+    updateRefreshToken: jest.Mock;
+  };
+  let mockJwtService: {
+    signAsync: jest.Mock;
+    verify: jest.Mock;
+  };
 
   beforeEach(async () => {
     mockPrismaService = {
@@ -78,7 +90,7 @@ describe('AuthService (Unit Tests)', () => {
       });
 
       expect(result.user).toBeDefined();
-      expect((result.user as any).passwordHash).toBeUndefined();
+      expect((result.user as Record<string, unknown>).passwordHash).toBeUndefined();
       expect(result.tokens).toBeDefined();
       expect(result.tokens.accessToken).toBe('mocked.jwt.token');
     });
@@ -138,7 +150,7 @@ describe('AuthService (Unit Tests)', () => {
       });
 
       expect(result.user).toBeDefined();
-      expect((result.user as any).passwordHash).toBeUndefined();
+      expect((result.user as Record<string, unknown>).passwordHash).toBeUndefined();
       expect(result.user.shop).toBeDefined();
       expect(result.tokens).toBeDefined();
     });
@@ -166,7 +178,7 @@ describe('AuthService (Unit Tests)', () => {
       });
 
       expect(result.user).toBeDefined();
-      expect((result.user as any).passwordHash).toBeUndefined();
+      expect((result.user as Record<string, unknown>).passwordHash).toBeUndefined();
       expect(result.tokens.accessToken).toBe('mocked.jwt.token');
     });
 
@@ -202,8 +214,8 @@ describe('AuthService (Unit Tests)', () => {
       });
 
       const profile = await authService.getProfile('usr-1');
-      expect((profile as any).passwordHash).toBeUndefined();
-      expect((profile as any).refreshTokenHash).toBeUndefined();
+      expect((profile as Record<string, unknown>).passwordHash).toBeUndefined();
+      expect((profile as Record<string, unknown>).refreshTokenHash).toBeUndefined();
       expect(profile.phone).toBe('+221770001122');
     });
   });

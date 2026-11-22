@@ -93,8 +93,14 @@ export class WalletsController {
     enum: PayoutStatus,
     description: 'Filtrer par statut de retrait (PENDING, PROCESSED, REJECTED)',
   })
-  async getAllPayouts(@Query('status') status?: PayoutStatus) {
-    return this.walletsService.getAllPayouts(status);
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  async getAllPayouts(
+    @Query('status') status?: PayoutStatus,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.walletsService.getAllPayouts(status, page, limit);
   }
 }
 

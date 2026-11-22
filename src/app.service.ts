@@ -13,10 +13,10 @@ export class AppService {
     let databaseStatus = 'connected';
     let databaseLatencyMs: number | null = null;
 
-    if (this.prisma && typeof (this.prisma as any).$queryRaw === 'function') {
+    if (this.prisma && typeof this.prisma.$queryRaw === 'function') {
       const start = Date.now();
       try {
-        await (this.prisma as any).$queryRaw`SELECT 1`;
+        await this.prisma.$queryRaw`SELECT 1`;
         databaseLatencyMs = Date.now() - start;
       } catch {
         databaseStatus = 'error';

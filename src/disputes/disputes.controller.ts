@@ -64,8 +64,14 @@ export class DisputesController {
     enum: DisputeStatus,
     description: 'Filtrer par statut (ex: OPEN, RESOLVED_REFUND_CLIENT)',
   })
-  async getAllDisputes(@Query('status') status?: DisputeStatus) {
-    return this.disputesService.getAllDisputes(status);
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  async getAllDisputes(
+    @Query('status') status?: DisputeStatus,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.disputesService.getAllDisputes(status, page, limit);
   }
 
   @Get(':id')

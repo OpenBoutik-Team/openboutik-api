@@ -92,11 +92,11 @@ export class SubscriptionsController {
 
   @Post('run-billing-cycle')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.VENDOR)
+  @Roles(Role.SUPER_ADMIN)
   @ApiBearerAuth('JWT-auth')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Déclencher manuellement un cycle de facturation Dunning (Super-Admin / Tests)',
+    summary: 'Déclencher manuellement un cycle de facturation Dunning (Super-Admin uniquement)',
     description:
       'Scanne les abonnements échus, tente les prélèvements sur Wallet et applique les règles de relance 6 tentatives/3 jours.',
   })
@@ -106,12 +106,12 @@ export class SubscriptionsController {
 
   @Post('run-upcoming-reminders')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.SUPER_ADMIN, Role.VENDOR)
+  @Roles(Role.SUPER_ADMIN)
   @ApiBearerAuth('JWT-auth')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Déclencher manuellement l’envoi des rappels préventifs WhatsApp & SMS (Super-Admin / Tests)',
+      'Déclencher manuellement l’envoi des rappels préventifs WhatsApp & SMS (Super-Admin uniquement)',
     description:
       'Scanne les boutiques arrivant à échéance dans les 72h et expédie les messages WhatsApp & SMS préventifs.',
   })

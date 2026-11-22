@@ -9,7 +9,7 @@ import { CheckoutDto } from './dto/checkout.dto';
 import { ConfirmDeliveryDto } from './dto/confirm-delivery.dto';
 import { CreateOrderNoteDto } from './dto/create-order-note.dto';
 import type { Response } from 'express';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import {
   Order,
@@ -24,6 +24,7 @@ import {
   Prisma,
 } from '../generated/prisma/client';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
 
 export interface PreparedOrderItemData {
   productId: string;
@@ -73,10 +74,12 @@ export class OrdersService {
       throw new BadRequestException('Le panier de commande est vide');
     }
 
-    // 1. Récupération des produits et vérification des stocks
-    const productIds = dto.items.map((i) => i.productId);
+    // 1. Récupération des produits et vérification des stocks (déduplication multi-variantes)
+    const uniqueProductIds = Array.from(
+      new Set(dto.items.map((i) => i.productId)),
+    );
     const products = await this.prisma.product.findMany({
-      where: { id: { in: productIds }, isPublished: true },
+      where: { id: { in: uniqueProductIds }, isPublished: true },
       include: {
         shop: {
           include: {
@@ -87,7 +90,7 @@ export class OrdersService {
       },
     });
 
-    if (products.length !== productIds.length) {
+    if (products.length !== uniqueProductIds.length) {
       throw new BadRequestException('Certains produits du panier sont introuvables ou indisponibles');
     }
 
@@ -308,19 +311,20 @@ export class OrdersService {
             shop.subscriptionStatus === SubscriptionStatus.ACTIVE ||
             shop.subscriptionStatus === SubscriptionStatus.PAST_DUE);
 
-        const commissionRate = hasZeroCommissionPrivilege ? 0 : 3;
-        const commissionAmountFcfa = hasZeroCommissionPrivilege
-          ? 0
-          : Math.round(discountedSubtotal * 0.03);
+        const commissionRate = hasZeroCommissionPrivilege
+          ? this.getCommissionRate(shop.subscriptionPlan)
+          : 3;
+        const commissionAmountFcfa =
+          commissionRate === 0
+            ? 0
+            : Math.round(discountedSubtotal * (commissionRate / 100));
         const netVendorAmountFcfa = discountedSubtotal - commissionAmountFcfa;
 
-        // Génération du code OTP Tiak-Tiak à 6 chiffres
-        const deliveryConfirmationCode = Math.floor(
-          100000 + Math.random() * 900000,
-        ).toString();
+        // Génération cryptographique du code OTP Tiak-Tiak à 6 chiffres
+        const deliveryConfirmationCode = randomInt(100000, 1000000).toString();
 
-        // Numéro de commande lisible (ex: OB-2026-8492)
-        const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+        // Numéro de commande sans collision (entropie 32-bit hex)
+        const randomSuffix = randomBytes(4).toString('hex').toUpperCase();
         const orderNumber = `OB-${new Date().getFullYear()}-${randomSuffix}`;
 
         ordersToCreate.push({
@@ -333,7 +337,7 @@ export class OrdersService {
           couponId: appliedCouponId,
           totalAmountFcfa,
           buyerProtectionFeeFcfa,
-          salesChannel: SalesChannel.MARKETPLACE,
+          salesChannel: dto.salesChannel || SalesChannel.MARKETPLACE,
           commissionRate,
           commissionAmountFcfa,
           netVendorAmountFcfa,
@@ -466,9 +470,12 @@ export class OrdersService {
   /**
    * Commandes du client connecté (Dev 1 - Espace Client Marketplace)
    */
-  async getClientOrders(clientId: string) {
+  async getClientOrders(clientId: string, page?: number, limit?: number) {
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
     return this.prisma.order.findMany({
       where: { clientId },
+      skip,
+      take: safeLimit,
       include: {
         items: true,
         escrow: true,
@@ -489,8 +496,14 @@ export class OrdersService {
 
   /**
    * Commandes de la boutique du marchand connecté (Dev 2 - Espace Vendeur)
+   * SÉCURITÉ P0 : Le code OTP secret client (`deliveryConfirmationCode`) est strictement exclu.
    */
-  async getVendorOrders(ownerId: string, status?: OrderStatus) {
+  async getVendorOrders(
+    ownerId: string,
+    status?: OrderStatus,
+    page?: number,
+    limit?: number,
+  ) {
     const shop = await this.prisma.shop.findUnique({
       where: { ownerId },
     });
@@ -499,13 +512,17 @@ export class OrdersService {
       throw new NotFoundException('Boutique introuvable');
     }
 
-    const where: any = { shopId: shop.id };
+    const where: Prisma.OrderWhereInput = { shopId: shop.id };
     if (status) {
       where.status = status;
     }
 
-    return this.prisma.order.findMany({
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
+
+    const orders = await this.prisma.order.findMany({
       where,
+      skip,
+      take: safeLimit,
       include: {
         items: true,
         escrow: true,
@@ -516,10 +533,12 @@ export class OrdersService {
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    return orders.map(({ deliveryConfirmationCode: _otp, ...safeOrder }) => safeOrder);
   }
 
   /**
-   * Détail d'une commande avec vérification d'accès
+   * Détail d'une commande avec vérification d'accès, masquage OTP vendeur & PII boutique
    */
   async getOrderById(orderId: string, userId: string, role: Role) {
     const order = await this.prisma.order.findUnique({
@@ -528,7 +547,22 @@ export class OrdersService {
         items: true,
         escrow: true,
         dispute: true,
-        shop: true,
+        shop: {
+          select: {
+            id: true,
+            ownerId: true,
+            name: true,
+            slug: true,
+            logoUrl: true,
+            bannerUrl: true,
+            primaryColor: true,
+            whatsappNumber: true,
+            address: true,
+            city: true,
+            isVerified: true,
+            subscriptionPlan: true,
+          },
+        },
         coupon: true,
         notes: role !== Role.CLIENT,
         trackingHistory: {
@@ -540,7 +574,6 @@ export class OrdersService {
       },
     });
 
-
     if (!order) {
       throw new NotFoundException('Commande introuvable');
     }
@@ -551,6 +584,12 @@ export class OrdersService {
     }
     if (role === Role.VENDOR && order.shop.ownerId !== userId) {
       throw new ForbiddenException('Accès refusé : cette commande appartient à une autre boutique');
+    }
+
+    // SÉCURITÉ P0 : Ne jamais exposer le code OTP du client au marchand
+    if (role === Role.VENDOR) {
+      const { deliveryConfirmationCode: _otp, ...safeOrder } = order;
+      return safeOrder;
     }
 
     return order;
@@ -834,14 +873,22 @@ export class OrdersService {
 
 
   /**
-   * Ajout d'un mémo interne confidentiel vendeur sur une commande
+   * Ajout d'un mémo interne confidentiel vendeur/admin sur une commande
    */
   async addOrderNote(
     orderId: string,
-    vendorId: string,
+    actorId: string,
     dto: CreateOrderNoteDto,
+    role: Role = Role.VENDOR,
   ) {
-    const order = await this.findAndVerifyVendorOrder(orderId, vendorId);
+    const order =
+      role === Role.SUPER_ADMIN
+        ? await this.prisma.order.findUnique({ where: { id: orderId } })
+        : await this.findAndVerifyVendorOrder(orderId, actorId);
+
+    if (!order) {
+      throw new NotFoundException('Commande introuvable');
+    }
 
     return this.prisma.orderNote.create({
       data: {
@@ -1013,8 +1060,8 @@ export class OrdersService {
     for (const item of order.items) {
       let displayName = item.productName;
       if (item.variantAttributes && typeof item.variantAttributes === 'object') {
-        const attrs = Object.entries(item.variantAttributes as Record<string, any>)
-          .map(([k, v]) => `${k}: ${v}`)
+        const attrs = Object.entries(item.variantAttributes as Record<string, unknown>)
+          .map(([k, v]) => `${k}: ${String(v)}`)
           .join(', ');
         if (attrs) {
           displayName += ` (${attrs})`;

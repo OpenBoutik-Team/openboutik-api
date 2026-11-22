@@ -5,7 +5,24 @@ import { PrismaService } from '../prisma/prisma.service';
 
 describe('CatalogService (Unit Tests)', () => {
   let catalogService: CatalogService;
-  let mockPrismaService: any;
+  let mockPrismaService: {
+    shop: { findUnique: jest.Mock };
+    product: {
+      findUnique: jest.Mock;
+      findFirst: jest.Mock;
+      findMany: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+      count: jest.Mock;
+    };
+    productVariant: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+    };
+  };
 
   const mockShop = {
     id: 'shop-1',

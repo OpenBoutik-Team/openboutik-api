@@ -17,6 +17,8 @@ import { UpdateShopCustomizationDto } from './dto/customization.dto';
 import { CreateShopSponsorDto, UpdateShopSponsorDto } from './dto/sponsor.dto';
 import { isReservedSlug } from './constants/reserved-slugs';
 import { PLAN_PRICES_FCFA } from '../subscriptions/subscriptions.service';
+import { sanitizeThemeConfig, ThemeJsonObject } from './dto/save-theme.dto';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
 import {
   Prisma,
   OrderStatus,
@@ -26,6 +28,13 @@ import {
   StreamStatus,
   NegotiationStatus,
 } from '../generated/prisma/client';
+
+function toThemeRecord(value: Prisma.JsonValue | null | undefined): ThemeJsonObject {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as unknown as ThemeJsonObject;
+  }
+  return {};
+}
 
 @Injectable()
 export class ShopsService {
@@ -312,22 +321,31 @@ export class ShopsService {
       }
 
       // ----------------------------------------------------------------------
-      // ÉTAPE 5 : Choix du plan SaaS (OPTIONNELLE / PEUT ÊTRE PASSÉE)
+      // ÉTAPE 5 : Finalisation Onboarding sur le plan FREE (les forfaits payants passent par /subscriptions/start-trial ou /subscriptions/upgrade)
       // ----------------------------------------------------------------------
       case 5: {
         if (!shop) {
           throw new BadRequestException("Veuillez d'abord compléter les étapes précédentes");
         }
 
-        const selectedPlan =
-          dto.plan === SubscriptionPlan.PREMIUM
-            ? SubscriptionPlan.PREMIUM
-            : SubscriptionPlan.FREE;
+        if (
+          !dto.skip &&
+          dto.plan &&
+          dto.plan !== SubscriptionPlan.FREE
+        ) {
+          throw new ForbiddenException(
+            'Pour activer un forfait PRO ou PREMIUM, veuillez utiliser POST /subscriptions/start-trial (essai gratuit 30 jours) ou POST /subscriptions/upgrade (paiement via Wallet).',
+          );
+        }
 
         shop = await this.prisma.shop.update({
           where: { id: shop.id },
           data: {
-            subscriptionPlan: selectedPlan,
+            subscriptionPlan:
+              shop.subscriptionPlan === SubscriptionPlan.PRO ||
+              shop.subscriptionPlan === SubscriptionPlan.PREMIUM
+                ? shop.subscriptionPlan
+                : SubscriptionPlan.FREE,
             onboardingCompleted: true,
             onboardingStep: 5,
           },
@@ -411,7 +429,7 @@ export class ShopsService {
   /**
    * Création d'une nouvelle boutique (Verrouillage strict Règle MVP : 1 Vendeur = 1 Boutique)
    */
-  async createShop(ownerId: string, dto: any) {
+  async createShop(ownerId: string, dto: SaveOnboardingStepDto) {
     const existing = await this.prisma.shop.findUnique({
       where: { ownerId },
     });
@@ -427,9 +445,15 @@ export class ShopsService {
   }
 
   /**
-   * Liste publique des boutiques actives sur la marketplace (Dev 1)
+   * Liste publique des boutiques actives sur la marketplace (Dev 1) — paginée et plafonnée
    */
-  async getAllShops(query: { search?: string; isVerified?: boolean; city?: string }) {
+  async getAllShops(query: {
+    search?: string;
+    isVerified?: boolean;
+    city?: string;
+    page?: number;
+    limit?: number;
+  }) {
     const where: Prisma.ShopWhereInput = { isActive: true };
 
     if (query.city) {
@@ -448,8 +472,16 @@ export class ShopsService {
       ];
     }
 
+    const { skip, limit: safeLimit } = normalizePagination(
+      query.page,
+      query.limit,
+      50,
+    );
+
     const shops = await this.prisma.shop.findMany({
       where,
+      skip,
+      take: safeLimit,
       select: {
         id: true,
         name: true,
@@ -483,11 +515,35 @@ export class ShopsService {
 
   /**
    * Vitrine publique d'une boutique par son slug (Dev 1 - openboutik.sn/boutique/[slug])
+   * SÉCURITÉ P0 : Sélection stricte des champs publics (exclusion CNI, numéros payout & données internes)
    */
   async findBySlug(slug: string) {
     const shop = await this.prisma.shop.findUnique({
       where: { slug: slug.toLowerCase().trim() },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        description: true,
+        mainCategory: true,
+        logoUrl: true,
+        bannerUrl: true,
+        faviconUrl: true,
+        primaryColor: true,
+        slogan: true,
+        announcementBarText: true,
+        announcementBarEnabled: true,
+        themeConfig: true,
+        whatsappNumber: true,
+        address: true,
+        city: true,
+        isVerified: true,
+        isActive: true,
+        isOnVacation: true,
+        vacationMessage: true,
+        subscriptionPlan: true,
+        subdomainEnabled: true,
+        createdAt: true,
         categories: {
           include: {
             _count: {
@@ -500,6 +556,7 @@ export class ShopsService {
         products: {
           where: { isPublished: true },
           orderBy: { createdAt: 'desc' },
+          take: 100,
         },
       },
     });
@@ -588,13 +645,6 @@ export class ShopsService {
       throw new NotFoundException('Boutique introuvable');
     }
 
-    if ((dto as any).slug) {
-      const cleanSlug = (dto as any).slug.toLowerCase().trim();
-      if (isReservedSlug(cleanSlug)) {
-        throw new BadRequestException('Ce nom de sous-domaine/slug est réservé par le système OpenBoutik');
-      }
-    }
-
     return this.prisma.shop.update({
       where: { id: shop.id },
       data: dto,
@@ -674,7 +724,7 @@ export class ShopsService {
     await this.invalidateStorefrontCache(
       updatedShop.id,
       updatedShop.slug,
-      (shop as any).customDomain,
+      shop.customDomain,
     );
 
     return {
@@ -897,27 +947,37 @@ export class ShopsService {
     if (dto.announcementBarText !== undefined) {
       data.announcementBarText = dto.announcementBarText.trim();
     }
+    let mergedTheme: ThemeJsonObject = toThemeRecord(shop.themeConfig);
+    let themeUpdated = false;
+
     if (dto.primaryColor !== undefined) {
       data.primaryColor = dto.primaryColor;
-      data.themeConfig = {
-        ...(shop.themeConfig as any),
+      mergedTheme = {
+        ...mergedTheme,
         primaryColor: dto.primaryColor,
       };
+      themeUpdated = true;
     }
     if (dto.secondaryColor !== undefined) {
-      data.themeConfig = {
-        ...((data.themeConfig as any) || (shop.themeConfig as any)),
+      mergedTheme = {
+        ...mergedTheme,
         secondaryColor: dto.secondaryColor,
       };
+      themeUpdated = true;
     }
     if (dto.themeConfig !== undefined) {
-      data.themeConfig = {
-        ...((data.themeConfig as any) || (shop.themeConfig as any)),
-        ...dto.themeConfig,
+      const cleanCustomTheme = sanitizeThemeConfig(dto.themeConfig);
+      mergedTheme = {
+        ...mergedTheme,
+        ...cleanCustomTheme,
       };
-      if (dto.themeConfig.primaryColor) {
-        data.primaryColor = dto.themeConfig.primaryColor;
+      themeUpdated = true;
+      if (typeof cleanCustomTheme.primaryColor === 'string') {
+        data.primaryColor = cleanCustomTheme.primaryColor;
       }
+    }
+    if (themeUpdated) {
+      data.themeConfig = mergedTheme as unknown as Prisma.InputJsonValue;
     }
 
     // Contrôle d'activation de sous-domaine (Réservé PRO et PREMIUM)
@@ -961,9 +1021,9 @@ export class ShopsService {
 
   /**
    * Sauvegarder la configuration JSON du thème (Store Builder - Dev 2)
-   * Route spécifique : PUT /shops/me/theme
+   * Route spécifique : PUT /shops/me/theme — validé & nettoyé contre prototype pollution / payloads massifs
    */
-  async saveShopTheme(ownerId: string, themeConfig: Record<string, any>) {
+  async saveShopTheme(ownerId: string, themeConfig: Record<string, unknown>) {
     const shop = await this.prisma.shop.findUnique({
       where: { ownerId },
     });
@@ -972,32 +1032,34 @@ export class ShopsService {
       throw new NotFoundException('Boutique introuvable pour ce compte vendeur');
     }
 
-    const mergedThemeConfig = {
-      ...(shop.themeConfig as any),
-      ...themeConfig,
+    const sanitizedTheme = sanitizeThemeConfig(themeConfig);
+
+    const mergedThemeConfig: ThemeJsonObject = {
+      ...toThemeRecord(shop.themeConfig),
+      ...sanitizedTheme,
     };
 
-    const updateData: any = {
-      themeConfig: mergedThemeConfig,
+    const updateData: Prisma.ShopUpdateInput = {
+      themeConfig: mergedThemeConfig as unknown as Prisma.InputJsonValue,
     };
 
-    if (themeConfig?.primaryColor) {
-      updateData.primaryColor = themeConfig.primaryColor;
+    if (typeof sanitizedTheme.primaryColor === 'string') {
+      updateData.primaryColor = sanitizedTheme.primaryColor;
     }
-    if (themeConfig?.bannerUrl) {
-      updateData.bannerUrl = themeConfig.bannerUrl;
+    if (typeof sanitizedTheme.bannerUrl === 'string') {
+      updateData.bannerUrl = sanitizedTheme.bannerUrl;
     }
-    if (themeConfig?.logoUrl) {
-      updateData.logoUrl = themeConfig.logoUrl;
+    if (typeof sanitizedTheme.logoUrl === 'string') {
+      updateData.logoUrl = sanitizedTheme.logoUrl;
     }
-    if (themeConfig?.slogan) {
-      updateData.slogan = themeConfig.slogan;
+    if (typeof sanitizedTheme.slogan === 'string') {
+      updateData.slogan = sanitizedTheme.slogan;
     }
-    if (themeConfig?.announcementBarText !== undefined) {
-      updateData.announcementBarText = themeConfig.announcementBarText;
+    if (typeof sanitizedTheme.announcementBarText === 'string' || sanitizedTheme.announcementBarText === null) {
+      updateData.announcementBarText = sanitizedTheme.announcementBarText;
     }
-    if (typeof themeConfig?.announcementBarEnabled === 'boolean') {
-      updateData.announcementBarEnabled = themeConfig.announcementBarEnabled;
+    if (typeof sanitizedTheme.announcementBarEnabled === 'boolean') {
+      updateData.announcementBarEnabled = sanitizedTheme.announcementBarEnabled;
     }
 
     const updatedShop = await this.prisma.shop.update({
@@ -1375,8 +1437,8 @@ export class ShopsService {
       },
       salesChannels: {
         totalOrders: recentOrders.length,
-        marketplaceOrders: recentOrders.filter((o: any) => o.salesChannel !== 'SUBDOMAIN').length,
-        subdomainOrders: recentOrders.filter((o: any) => o.salesChannel === 'SUBDOMAIN').length,
+        marketplaceOrders: recentOrders.filter((o) => o.salesChannel !== 'SUBDOMAIN').length,
+        subdomainOrders: recentOrders.filter((o) => o.salesChannel === 'SUBDOMAIN').length,
         marketplaceRevenueFcfa: totalRevenueAgg._sum.netVendorAmountFcfa || 0,
         subdomainRevenueFcfa: 0,
       },

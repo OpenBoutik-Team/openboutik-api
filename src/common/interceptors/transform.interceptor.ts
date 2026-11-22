@@ -10,7 +10,7 @@ import { map } from 'rxjs/operators';
 export interface ResponseEnvelope<T> {
   success: boolean;
   data: T;
-  meta?: any;
+  meta?: Record<string, unknown>;
   message: string;
   timestamp: string;
 }
@@ -24,13 +24,24 @@ export class TransformInterceptor<T>
     next: CallHandler,
   ): Observable<ResponseEnvelope<T>> {
     return next.handle().pipe(
-      map((res) => {
+      map((res: unknown) => {
         // Si le contrôleur a déjà retourné une structure spécifique avec message ou meta
-        const isObject = res && typeof res === 'object' && !Array.isArray(res);
-        const hasCustomData = isObject && 'data' in res;
-        const message = isObject && 'message' in res ? res.message : 'Opération effectuée avec succès';
-        const meta = isObject && 'meta' in res ? res.meta : undefined;
-        const data = hasCustomData ? res.data : res;
+        const isObject =
+          res !== null && typeof res === 'object' && !Array.isArray(res);
+        const obj = isObject ? (res as Record<string, unknown>) : null;
+        const hasCustomData = obj !== null && 'data' in obj;
+        const message =
+          obj !== null && typeof obj.message === 'string'
+            ? obj.message
+            : 'Opération effectuée avec succès';
+        const meta =
+          obj !== null &&
+          typeof obj.meta === 'object' &&
+          obj.meta !== null &&
+          !Array.isArray(obj.meta)
+            ? (obj.meta as Record<string, unknown>)
+            : undefined;
+        const data = (hasCustomData ? obj.data : res) as T;
 
         return {
           success: true,

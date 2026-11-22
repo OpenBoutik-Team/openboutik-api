@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  Query,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -15,8 +16,10 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { BnplService } from './bnpl.service';
+import { InitBnplBodyDto } from './dto/init-bnpl.dto';
 import { SubmitKycDto } from './dto/submit-kyc.dto';
 import { ReviewKycDto } from './dto/review-kyc.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -98,7 +101,7 @@ export class BnplController {
   async initInstallmentPlan(
     @CurrentUser('id') userId: string,
     @Param('orderId') orderId: string,
-    @Body() dto: { installmentsCount: number },
+    @Body() dto: InitBnplBodyDto,
   ) {
     return this.bnplService.initInstallmentPlan(userId, {
       orderId,
@@ -134,14 +137,20 @@ export class BnplController {
   @ApiOperation({
     summary: 'Consulter mes plans de paiement fractionné (Client)',
     description:
-      'Retourne tous les échéanciers de l’acheteur avec les montants payés, restants et les dates d’échéance.',
+      'Retourne les échéanciers de l’acheteur (paginés) avec les montants payés, restants et les dates d’échéance.',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
     description: 'Liste des plans retournée avec succès',
   })
-  async getMyPlans(@CurrentUser('id') userId: string) {
-    return this.bnplService.getMyPlans(userId);
+  async getMyPlans(
+    @CurrentUser('id') userId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.bnplService.getMyPlans(userId, page, limit);
   }
 
   @Get('plans/:planId')

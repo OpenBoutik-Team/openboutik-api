@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ShopsService } from './shops.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -275,32 +276,61 @@ describe('ShopsService (Onboarding & KYC Unit Tests)', () => {
       );
     });
 
-    it('Étape 5 : doit ajuster le plan SaaS en PREMIUM ou par défaut FREE', async () => {
+    it('Étape 5 : doit bloquer l’auto-attribution gratuite de PREMIUM/PRO et finaliser en FREE', async () => {
       mockPrismaService.shop.findUnique.mockResolvedValue({
         id: 'shop-1',
         onboardingStep: 5,
         onboardingCompleted: true,
+        subscriptionPlan: SubscriptionPlan.FREE,
       });
+
+      await expect(
+        service.saveOnboardingStep('vendor-1', 5, {
+          plan: SubscriptionPlan.PREMIUM,
+        }),
+      ).rejects.toThrow(ForbiddenException);
 
       mockPrismaService.shop.update.mockResolvedValue({
         id: 'shop-1',
-        subscriptionPlan: SubscriptionPlan.PREMIUM,
+        subscriptionPlan: SubscriptionPlan.FREE,
         onboardingCompleted: true,
         onboardingStep: 5,
       });
 
       await service.saveOnboardingStep('vendor-1', 5, {
-        plan: SubscriptionPlan.PREMIUM,
+        plan: SubscriptionPlan.FREE,
       });
 
       expect(mockPrismaService.shop.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'shop-1' },
           data: expect.objectContaining({
-            subscriptionPlan: SubscriptionPlan.PREMIUM,
+            subscriptionPlan: SubscriptionPlan.FREE,
+            onboardingCompleted: true,
           }),
         }),
       );
+    });
+
+    it('findBySlug (Public) : doit sélectionner uniquement les champs publics sans CNI ni numéros payout', async () => {
+      mockPrismaService.shop.findUnique.mockResolvedValue({
+        id: 'shop-1',
+        name: 'Teranga Mode',
+        slug: 'teranga-mode',
+        isActive: true,
+        categories: [],
+        products: [],
+      });
+
+      await service.findBySlug('teranga-mode');
+
+      const findCall = mockPrismaService.shop.findUnique.mock.calls[0][0];
+      expect(findCall.select).toBeDefined();
+      expect(findCall.select.idCardNumber).toBeUndefined();
+      expect(findCall.select.idCardUrl).toBeUndefined();
+      expect(findCall.select.waveNumber).toBeUndefined();
+      expect(findCall.select.omNumber).toBeUndefined();
+      expect(findCall.select.payoutHolderName).toBeUndefined();
     });
   });
 

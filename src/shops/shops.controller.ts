@@ -57,12 +57,20 @@ export class ShopsController {
   @ApiQuery({ name: 'search', required: false, description: 'Recherche par nom, description ou ville' })
   @ApiQuery({ name: 'city', required: false, description: 'Filtrer par ville (ex: Dakar)' })
   @ApiQuery({ name: 'isVerified', required: false, type: Boolean, description: 'Filtrer les boutiques certifiées' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   async getAllShops(
     @Query('search') search?: string,
     @Query('city') city?: string,
-    @Query('isVerified') isVerified?: boolean,
+    @Query('isVerified') isVerifiedRaw?: string | boolean,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
   ) {
-    return this.shopsService.getAllShops({ search, city, isVerified });
+    const isVerified =
+      isVerifiedRaw === undefined || isVerifiedRaw === ''
+        ? undefined
+        : isVerifiedRaw === true || String(isVerifiedRaw).toLowerCase() === 'true';
+    return this.shopsService.getAllShops({ search, city, isVerified, page, limit });
   }
 
   @Get('me/onboarding')
@@ -212,7 +220,7 @@ export class ShopsController {
   })
   async saveShopTheme(
     @CurrentUser('id') vendorId: string,
-    @Body() themeConfig: Record<string, any>,
+    @Body() themeConfig: Record<string, unknown>,
   ) {
     return this.shopsService.saveShopTheme(vendorId, themeConfig);
   }

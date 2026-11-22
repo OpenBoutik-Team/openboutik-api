@@ -36,8 +36,10 @@ const config: Config = {
   },
   collectCoverageFrom: [
     'src/**/*.(t|j)s',
-    'libs/**/*.(t|j)s',
-    'apps/**/*.(t|j)s',
+    '!src/generated/**',
+    '!src/**/*.spec.ts',
+    '!src/**/*.module.ts',
+    '!src/main.ts',
   ],
   coverageDirectory: './coverage',
   testEnvironment: 'node',

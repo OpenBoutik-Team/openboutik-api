@@ -59,5 +59,7 @@ export const RESERVED_SLUGS = [
 
 export function isReservedSlug(slug: string): boolean {
   if (!slug) return false;
-  return RESERVED_SLUGS.includes(slug.toLowerCase().trim() as any);
+  return (RESERVED_SLUGS as readonly string[]).includes(
+    slug.toLowerCase().trim(),
+  );
 }

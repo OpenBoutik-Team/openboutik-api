@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { EscrowStatus, OrderStatus } from '../generated/prisma/client';
 
@@ -71,6 +72,7 @@ export class EscrowService {
   /**
    * Filet de sécurité : Auto-déblocage des commandes expédiées depuis plus de 24h sans litige
    */
+  @Cron(CronExpression.EVERY_HOUR)
   async autoReleaseExpiredOrders() {
     const now = new Date();
 
@@ -83,6 +85,7 @@ export class EscrowService {
       include: {
         escrow: true,
       },
+      take: 100,
     });
 
     this.logger.log(`Vérification auto-déblocage : ${expiredOrders.length} commandes éligibles trouvées`);
@@ -94,22 +97,39 @@ export class EscrowService {
         continue;
       }
 
-      await this.prisma.$transaction(async (tx) => {
-        await tx.order.update({
-          where: { id: order.id },
+      const wasReleased = await this.prisma.$transaction(async (tx) => {
+        // Garde atomique SQL : évite tout double crédit si confirmDelivery ou openDispute s'exécute en parallèle
+        const orderUpdate = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.SHIPPED_TIAK_TIAK,
+          },
           data: {
             status: OrderStatus.DELIVERED_CONFIRMED,
             deliveredAt: now,
           },
         });
 
-        await tx.escrowTransaction.update({
-          where: { orderId: order.id },
+        if (orderUpdate.count === 0) {
+          return false;
+        }
+
+        const escrowUpdate = await tx.escrowTransaction.updateMany({
+          where: {
+            orderId: order.id,
+            status: EscrowStatus.HELD_IN_ESCROW,
+          },
           data: {
             status: EscrowStatus.RELEASED_TO_VENDOR,
             releasedAt: now,
           },
         });
+
+        if (escrowUpdate.count === 0) {
+          throw new Error(
+            `Incohérence séquestre lors de l'auto-release de la commande ${order.orderNumber}`,
+          );
+        }
 
         await tx.vendorWallet.update({
           where: { shopId: order.shopId },
@@ -132,9 +152,13 @@ export class EscrowService {
             },
           },
         });
+
+        return true;
       });
 
-      releasedOrders.push(order.orderNumber);
+      if (wasReleased) {
+        releasedOrders.push(order.orderNumber);
+      }
     }
 
     return {
@@ -148,16 +172,27 @@ export class EscrowService {
    * Webhook Wave Sénégal (Structure de production idempotente avec HMAC)
    */
   async handleWaveWebhook(payload: Record<string, unknown>) {
-    this.logger.log(`Traitement Webhook Wave reçu : ${JSON.stringify(payload)}`);
-    // Idempotence : si la transaction de séquestre existe déjà, on valide la réception
-    return { received: true, provider: 'WAVE' };
+    const eventRef =
+      typeof payload.id === 'string'
+        ? payload.id
+        : typeof payload.reference === 'string'
+          ? payload.reference
+          : 'unknown';
+    this.logger.log(`Webhook Wave vérifié reçu (ref: ${eventRef})`);
+    return { received: true, provider: 'WAVE', reference: eventRef };
   }
 
   /**
    * Webhook Orange Money Sénégal (Structure de production idempotente avec HMAC)
    */
   async handleOrangeMoneyWebhook(payload: Record<string, unknown>) {
-    this.logger.log(`Traitement Webhook Orange Money reçu : ${JSON.stringify(payload)}`);
-    return { received: true, provider: 'ORANGE_MONEY' };
+    const eventRef =
+      typeof payload.id === 'string'
+        ? payload.id
+        : typeof payload.reference === 'string'
+          ? payload.reference
+          : 'unknown';
+    this.logger.log(`Webhook Orange Money vérifié reçu (ref: ${eventRef})`);
+    return { received: true, provider: 'ORANGE_MONEY', reference: eventRef };
   }
 }

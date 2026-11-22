@@ -5,6 +5,7 @@ import {
   Patch,
   Body,
   Param,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -13,6 +14,7 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { NegotiationsService } from './negotiations.service';
 import { CreateNegotiationDto } from './dto/create-negotiation.dto';
@@ -61,14 +63,20 @@ export class NegotiationsController {
   @ApiOperation({
     summary: 'Consulter mes offres de négociation (Client)',
     description:
-      'Retourne toutes les offres de prix initiées par l’acheteur connecté avec leurs statuts et coupons générés.',
+      'Retourne les offres de prix initiées par l’acheteur connecté (paginées) avec leurs statuts et coupons générés.',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
     description: 'Liste des négociations retournée avec succès',
   })
-  async getMyNegotiations(@CurrentUser('id') buyerId: string) {
-    return this.negotiationsService.getMyNegotiations(buyerId);
+  async getMyNegotiations(
+    @CurrentUser('id') buyerId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.negotiationsService.getMyNegotiations(buyerId, page, limit);
   }
 
   @Get('shop')
@@ -76,14 +84,20 @@ export class NegotiationsController {
   @ApiOperation({
     summary: 'Consulter les offres reçues par ma boutique (Vendeur)',
     description:
-      'Retourne l’historique des propositions de prix soumises par les clients sur les articles du marchand.',
+      'Retourne l’historique paginé des propositions de prix soumises par les clients sur les articles du marchand.',
   })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiResponse({
     status: 200,
     description: 'Liste des offres reçues retournée avec succès',
   })
-  async getShopNegotiations(@CurrentUser('id') vendorId: string) {
-    return this.negotiationsService.getShopNegotiations(vendorId);
+  async getShopNegotiations(
+    @CurrentUser('id') vendorId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.negotiationsService.getShopNegotiations(vendorId, page, limit);
   }
 
   @Get(':id')

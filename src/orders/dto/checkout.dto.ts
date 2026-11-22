@@ -11,7 +11,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { PaymentProvider, DeliveryMethod } from '../../generated/prisma/client';
+import {
+  PaymentProvider,
+  DeliveryMethod,
+  SalesChannel,
+} from '../../generated/prisma/client';
 
 export class CheckoutItemDto {
   @ApiProperty({
@@ -112,4 +116,13 @@ export class CheckoutDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  @ApiPropertyOptional({
+    enum: SalesChannel,
+    default: SalesChannel.MARKETPLACE,
+    description: 'Canal de provenance de la commande (MARKETPLACE, SUBDOMAIN, CUSTOM_DOMAIN)',
+  })
+  @IsOptional()
+  @IsEnum(SalesChannel)
+  salesChannel?: SalesChannel;
 }

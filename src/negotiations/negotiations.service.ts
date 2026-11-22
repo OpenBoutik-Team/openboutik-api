@@ -5,6 +5,7 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateNegotiationDto } from './dto/create-negotiation.dto';
 import {
@@ -15,6 +16,18 @@ import {
   NegotiationStatus,
   CouponType,
 } from '../generated/prisma/client';
+import { normalizePagination } from '../common/dto/pagination-query.dto';
+
+const SAFE_SHOP_SELECT = {
+  id: true,
+  ownerId: true,
+  name: true,
+  slug: true,
+  logoUrl: true,
+  whatsappNumber: true,
+  city: true,
+  isVerified: true,
+};
 
 @Injectable()
 export class NegotiationsService {
@@ -162,7 +175,7 @@ export class NegotiationsService {
       return this.prisma.priceNegotiation.update({
         where: { id: negotiation.id },
         data: { status: NegotiationStatus.REJECTED },
-        include: { product: true, shop: true },
+        include: { product: true, shop: { select: SAFE_SHOP_SELECT } },
       });
     }
 
@@ -190,60 +203,76 @@ export class NegotiationsService {
           status: NegotiationStatus.COUNTER_OFFERED,
           expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // Relance de 24h
         },
-        include: { product: true, shop: true },
+        include: { product: true, shop: { select: SAFE_SHOP_SELECT } },
       });
     }
 
-    // Cas 3 : Acceptation par le vendeur -> Génération automatique du Coupon dynamique
+    // Cas 3 : Acceptation par le vendeur -> Génération atomique du Coupon cryptographique
     if (dto.action === NegotiationResponseAction.ACCEPT) {
       const discountValue =
         negotiation.originalPriceFcfa - negotiation.proposedPriceFcfa;
-      const couponCode = `WAKHALE-${Math.random()
-        .toString(36)
-        .substring(2, 8)
-        .toUpperCase()}`;
+      const couponCode = `WAKHALE-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-      return this.prisma.$transaction(async (tx) => {
-        const coupon = await tx.coupon.create({
-          data: {
-            shopId: negotiation.shopId,
-            code: couponCode,
-            type: CouponType.FIXED_FCFA,
-            value: discountValue,
-            maxUses: 1,
-            expiryDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
-            isActive: true,
-          },
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const coupon = await tx.coupon.create({
+            data: {
+              shopId: negotiation.shopId,
+              code: couponCode,
+              type: CouponType.FIXED_FCFA,
+              value: discountValue,
+              maxUses: 1,
+              expiryDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+              isActive: true,
+            },
+          });
+
+          const updated = await tx.priceNegotiation.update({
+            where: {
+              id: negotiation.id,
+              status: {
+                in: [
+                  NegotiationStatus.PENDING,
+                  NegotiationStatus.COUNTER_OFFERED,
+                ],
+              },
+            },
+            data: {
+              status: NegotiationStatus.ACCEPTED,
+              generatedCouponId: coupon.id,
+            },
+            include: {
+              product: true,
+              shop: { select: SAFE_SHOP_SELECT },
+              generatedCoupon: true,
+            },
+          });
+
+          return updated;
         });
-
-        const updated = await tx.priceNegotiation.update({
-          where: { id: negotiation.id },
-          data: {
-            status: NegotiationStatus.ACCEPTED,
-            generatedCouponId: coupon.id,
-          },
-          include: {
-            product: true,
-            shop: true,
-            generatedCoupon: true,
-          },
-        });
-
-        return updated;
-      });
+      } catch (err: unknown) {
+        const prismaErr =
+          err && typeof err === 'object' ? (err as { code?: string }) : null;
+        if (prismaErr?.code === 'P2025') {
+          throw new BadRequestException(
+            'Cette négociation a déjà été traitée par une requête concurrente.',
+          );
+        }
+        throw err;
+      }
     }
 
     throw new BadRequestException('Action non reconnue.');
   }
 
   /**
-   * 3. L'acheteur accepte la contre-offre du vendeur
+   * 3. L'acheteur accepte la contre-offre du vendeur (transition atomique anti-double-coupon)
    */
   async acceptCounterOffer(buyerId: string, negotiationId: string) {
     const negotiation = await this.prisma.priceNegotiation.findUnique({
       where: { id: negotiationId },
       include: {
-        shop: true,
+        shop: { select: SAFE_SHOP_SELECT },
         product: true,
       },
     });
@@ -280,47 +309,61 @@ export class NegotiationsService {
 
     const discountValue =
       negotiation.originalPriceFcfa - negotiation.counterPriceFcfa;
-    const couponCode = `WAKHALE-${Math.random()
-      .toString(36)
-      .substring(2, 8)
-      .toUpperCase()}`;
+    const couponCode = `WAKHALE-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-    return this.prisma.$transaction(async (tx) => {
-      const coupon = await tx.coupon.create({
-        data: {
-          shopId: negotiation.shopId,
-          code: couponCode,
-          type: CouponType.FIXED_FCFA,
-          value: discountValue,
-          maxUses: 1,
-          expiryDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
-          isActive: true,
-        },
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const coupon = await tx.coupon.create({
+          data: {
+            shopId: negotiation.shopId,
+            code: couponCode,
+            type: CouponType.FIXED_FCFA,
+            value: discountValue,
+            maxUses: 1,
+            expiryDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            isActive: true,
+          },
+        });
+
+        const updated = await tx.priceNegotiation.update({
+          where: {
+            id: negotiation.id,
+            status: NegotiationStatus.COUNTER_OFFERED,
+          },
+          data: {
+            status: NegotiationStatus.ACCEPTED,
+            generatedCouponId: coupon.id,
+          },
+          include: {
+            product: true,
+            shop: { select: SAFE_SHOP_SELECT },
+            generatedCoupon: true,
+          },
+        });
+
+        return updated;
       });
-
-      const updated = await tx.priceNegotiation.update({
-        where: { id: negotiation.id },
-        data: {
-          status: NegotiationStatus.ACCEPTED,
-          generatedCouponId: coupon.id,
-        },
-        include: {
-          product: true,
-          shop: true,
-          generatedCoupon: true,
-        },
-      });
-
-      return updated;
-    });
+    } catch (err: unknown) {
+      const prismaErr =
+        err && typeof err === 'object' ? (err as { code?: string }) : null;
+      if (prismaErr?.code === 'P2025') {
+        throw new BadRequestException(
+          'Cette contre-offre a déjà été acceptée ou modifiée.',
+        );
+      }
+      throw err;
+    }
   }
 
   /**
-   * 4. Consulter l'historique de ses négociations (Acheteur)
+   * 4. Consulter l'historique de ses négociations (Acheteur — paginé)
    */
-  async getMyNegotiations(buyerId: string) {
+  async getMyNegotiations(buyerId: string, page?: number, limit?: number) {
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
     return this.prisma.priceNegotiation.findMany({
       where: { buyerId },
+      skip,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
       include: {
         product: {
@@ -347,9 +390,9 @@ export class NegotiationsService {
   }
 
   /**
-   * 5. Consulter les négociations reçues par la boutique (Commerçant)
+   * 5. Consulter les négociations reçues par la boutique (Commerçant — paginé)
    */
-  async getShopNegotiations(vendorId: string) {
+  async getShopNegotiations(vendorId: string, page?: number, limit?: number) {
     const shop = await this.prisma.shop.findUnique({
       where: { ownerId: vendorId },
     });
@@ -360,8 +403,12 @@ export class NegotiationsService {
       );
     }
 
+    const { skip, limit: safeLimit } = normalizePagination(page, limit, 50);
+
     return this.prisma.priceNegotiation.findMany({
       where: { shopId: shop.id },
+      skip,
+      take: safeLimit,
       orderBy: { createdAt: 'desc' },
       include: {
         product: {
@@ -386,14 +433,14 @@ export class NegotiationsService {
   }
 
   /**
-   * 6. Consulter le détail d'une négociation (Acheteur ou Vendeur propriétaire)
+   * 6. Consulter le détail d'une négociation (Acheteur ou Vendeur propriétaire — protection PII boutique)
    */
   async getNegotiationById(userId: string, negotiationId: string) {
     const negotiation = await this.prisma.priceNegotiation.findUnique({
       where: { id: negotiationId },
       include: {
         product: true,
-        shop: true,
+        shop: { select: SAFE_SHOP_SELECT },
         buyer: {
           select: { id: true, fullName: true, phone: true },
         },

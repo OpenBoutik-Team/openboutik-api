@@ -2,11 +2,11 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { CreateUploadTicketDto, StorageCategory } from './dto/upload-ticket.dto';
 import { UploadTicketResponseDto } from './dto/upload-ticket-response.dto';
+import { getStorageSigningSecret } from '../common/config/security-config';
 
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
-  private readonly secretKey = process.env.STORAGE_SIGNING_SECRET || process.env.JWT_SECRET || 'openboutik-storage-secret-key-2026';
 
   private readonly allowedMimeTypes: Record<StorageCategory, string[]> = {
     [StorageCategory.KYC_DOCUMENT]: ['image/jpeg', 'image/png', 'application/pdf'],
@@ -74,9 +74,10 @@ export class StorageService {
     }
 
     // 4. Mode Standard Sécurisé (Standalone Storage avec HMAC SHA-256)
+    const signingSecret = getStorageSigningSecret();
     const signaturePayload = `${ticketId}:${userId}:${cloudPath}:${timestamp}:${dto.fileSize}`;
     const hmacSignature = crypto
-      .createHmac('sha256', this.secretKey)
+      .createHmac('sha256', signingSecret)
       .update(signaturePayload)
       .digest('hex');
 
@@ -107,9 +108,10 @@ export class StorageService {
       throw new BadRequestException('Seul un Super-Administrateur peut générer un accès sécurisé temporaire aux pièces d’identité.');
     }
 
+    const signingSecret = getStorageSigningSecret();
     const expires = Math.floor(Date.now() / 1000) + 900; // 15 minutes
     const token = crypto
-      .createHmac('sha256', this.secretKey)
+      .createHmac('sha256', signingSecret)
       .update(`${fileUrl}:${expires}`)
       .digest('hex');
 

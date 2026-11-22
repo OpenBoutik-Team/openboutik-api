@@ -48,8 +48,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
       typeof (exception as { code: unknown }).code === 'string'
     ) {
       // Interception des erreurs Prisma (P2002, P2025, P2003...)
-      const prismaCode = (exception as { code: string }).code;
-      this.logger.warn(`Erreur Prisma interceptée : [${prismaCode}]`, (exception as any)?.meta?.driverAdapterError || (exception as any)?.message);
+      const prismaEx = exception as {
+        code: string;
+        message?: string;
+        meta?: { driverAdapterError?: unknown };
+      };
+      const prismaCode = prismaEx.code;
+      this.logger.warn(
+        `Erreur Prisma interceptée : [${prismaCode}]`,
+        prismaEx.meta?.driverAdapterError || prismaEx.message,
+      );
 
       switch (prismaCode) {
         case 'P2002':

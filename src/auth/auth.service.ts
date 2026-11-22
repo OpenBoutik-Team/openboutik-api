@@ -14,6 +14,10 @@ import { RegisterVendorDto } from './dto/register-vendor.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { Role } from '../generated/prisma/client';
+import {
+  getJwtAccessSecret,
+  getJwtRefreshSecret,
+} from '../common/config/security-config';
 
 @Injectable()
 export class AuthService {
@@ -68,7 +72,7 @@ export class AuthService {
   async registerVendor(dto: RegisterVendorDto) {
     if (!dto.acceptTerms) {
       throw new BadRequestException(
-        'Vous devez accepter les conditions générales d’utilisation et la politique de séquestre (commission de 2 % à 4 %)',
+        'Vous devez accepter les conditions générales d’utilisation et la politique de séquestre (commission de 3 % sur le plan FREE, 0 % sur PRO et PREMIUM)',
       );
     }
 
@@ -190,7 +194,7 @@ export class AuthService {
   async refreshTokens(dto: RefreshTokenDto) {
     try {
       const payload = this.jwtService.verify(dto.refreshToken, {
-        secret: process.env.JWT_REFRESH_SECRET || 'openboutik_jwt_refresh_super_secret_local_dev_key_2026',
+        secret: getJwtRefreshSecret(),
       });
 
       const user = await this.prisma.user.findUnique({
@@ -241,11 +245,11 @@ export class AuthService {
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
-        secret: process.env.JWT_ACCESS_SECRET || 'openboutik_jwt_access_super_secret_local_dev_key_2026',
+        secret: getJwtAccessSecret(),
         expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || '15m') as JwtExpiresIn,
       }),
       this.jwtService.signAsync(payload, {
-        secret: process.env.JWT_REFRESH_SECRET || 'openboutik_jwt_refresh_super_secret_local_dev_key_2026',
+        secret: getJwtRefreshSecret(),
         expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as JwtExpiresIn,
       }),
     ]);

@@ -7,15 +7,26 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { InitiatePaymentDto } from './dto/initiate-payment.dto';
-import { WebhookPayloadDto, WebhookPaymentStatus } from './dto/webhook-payload.dto';
 import {
+  WebhookPayloadDto,
+  WebhookPaymentStatus,
+} from './dto/webhook-payload.dto';
+import {
+  Order,
   PaymentProvider,
+  PaymentTransaction,
   PaymentTxStatus,
   OrderStatus,
   EscrowStatus,
   Role,
   Prisma,
 } from '../generated/prisma/client';
+import {
+  DEV_PAYMENT_WEBHOOK_FALLBACK,
+  getWebhookSecret,
+  isProduction,
+  timingSafeStringEqual,
+} from '../common/config/security-config';
 
 @Injectable()
 export class PaymentsService {
@@ -37,7 +48,9 @@ export class PaymentsService {
     }
 
     if (order.clientId !== clientId) {
-      throw new ForbiddenException('Vous ne pouvez régler que vos propres commandes');
+      throw new ForbiddenException(
+        'Vous ne pouvez régler que vos propres commandes',
+      );
     }
 
     if (order.status !== OrderStatus.PENDING_PAYMENT) {
@@ -46,7 +59,6 @@ export class PaymentsService {
       );
     }
 
-    // Création d'une transaction de paiement en statut INITIATED
     const transaction = await this.prisma.paymentTransaction.create({
       data: {
         orderId: order.id,
@@ -76,24 +88,34 @@ export class PaymentsService {
   }
 
   /**
-   * 2. Réception Webhook sécurisé et idempotent des opérateurs Mobile Money
+   * 2. Réception Webhook sécurisé (temps constant, fail-closed en prod) et idempotent
    */
   async handleWebhook(
     provider: PaymentProvider,
     payload: WebhookPayloadDto,
     secretHeader?: string,
   ) {
-    // Vérification de la signature / clé secrète du webhook
-    const expectedSecret =
-      process.env[`${provider}_WEBHOOK_SECRET`] ||
-      process.env.PAYMENT_WEBHOOK_SECRET ||
-      'whsec_openboutik_dev_secret';
+    const expectedSecret = getWebhookSecret(
+      [`${provider}_WEBHOOK_SECRET`, 'PAYMENT_WEBHOOK_SECRET'],
+      DEV_PAYMENT_WEBHOOK_FALLBACK,
+    );
+
+    if (!expectedSecret) {
+      throw new UnauthorizedException(
+        'Configuration webhook opérateur absente en production (fail-closed)',
+      );
+    }
 
     const isDevSecret =
-      process.env.NODE_ENV !== 'production' &&
-      secretHeader === 'whsec_openboutik_dev_secret';
+      !isProduction() &&
+      Boolean(secretHeader) &&
+      timingSafeStringEqual(secretHeader!, DEV_PAYMENT_WEBHOOK_FALLBACK);
 
-    if (!secretHeader || (!isDevSecret && secretHeader !== expectedSecret)) {
+    const isMatchingExpected =
+      Boolean(secretHeader) &&
+      timingSafeStringEqual(secretHeader!, expectedSecret);
+
+    if (!secretHeader || (!isDevSecret && !isMatchingExpected)) {
       throw new UnauthorizedException(
         'Signature webhook opérateur invalide ou manquante',
       );
@@ -104,7 +126,10 @@ export class PaymentsService {
       where: { externalTxId: payload.externalTxId },
     });
 
-    if (existingSuccessTx && existingSuccessTx.status === PaymentTxStatus.SUCCESS) {
+    if (
+      existingSuccessTx &&
+      existingSuccessTx.status === PaymentTxStatus.SUCCESS
+    ) {
       return {
         success: true,
         message: 'Transaction déjà traitée avec succès (idempotent)',
@@ -113,7 +138,6 @@ export class PaymentsService {
         idempotent: true,
       };
     }
-
 
     const order = await this.prisma.order.findUnique({
       where: { id: payload.orderId },
@@ -152,29 +176,42 @@ export class PaymentsService {
       };
     }
 
-    // Transaction atomique ACID pour le succès du paiement :
-    // 1. Enregistrement/mise à jour de la PaymentTransaction en SUCCESS
-    // 2. Passage de la commande en PAID_ESCROW
-    // Transaction atomique ACID pour le succès du paiement :
-    // 1. Enregistrement/mise à jour de la PaymentTransaction en SUCCESS
-    // 2. Passage de la commande en PAID_ESCROW
-    // 3. Création ou mise à jour du séquestre en HELD_IN_ESCROW
-    // 4. Crédit du escrowBalanceFcfa du vendeur
-    // 5. Ajout de l'événement daté dans OrderTracking
+    // Contrôle strict d'intégrité du montant payé (anti-tampering)
+    if (payload.amountFcfa !== order.totalAmountFcfa) {
+      throw new BadRequestException(
+        `Montant du webhook incohérent (${payload.amountFcfa} FCFA reçu vs ${order.totalAmountFcfa} FCFA attendus pour la commande ${order.orderNumber}).`,
+      );
+    }
+
+    // Transaction atomique ACID pour le succès du paiement
     let result: {
-      paymentTx: any;
-      updatedOrder: any;
+      paymentTx: PaymentTransaction;
+      updatedOrder: Order;
     };
 
     try {
       result = await this.prisma.$transaction(async (tx) => {
-        // Vérification intra-transactionnelle de l'état actuel de la commande
         const currentOrder = await tx.order.findUnique({
           where: { id: order.id },
         });
-        const isAlreadyPaid = currentOrder?.status === OrderStatus.PAID_ESCROW;
 
-        // 1. PaymentTransaction
+        if (!currentOrder) {
+          throw new NotFoundException(`Commande ${payload.orderId} introuvable`);
+        }
+
+        // Interdire de repasser en PAID_ESCROW une commande annulée, livrée, remboursée ou en litige
+        if (
+          currentOrder.status !== OrderStatus.PENDING_PAYMENT &&
+          currentOrder.status !== OrderStatus.PAID_ESCROW
+        ) {
+          throw new BadRequestException(
+            `Impossible d’appliquer un paiement sur une commande au statut ${currentOrder.status}`,
+          );
+        }
+
+        const isAlreadyPaid = currentOrder.status === OrderStatus.PAID_ESCROW;
+
+        // 1. PaymentTransaction (l'index unique externalTxId protège contre les courses simultanées)
         const paymentTx = await tx.paymentTransaction.create({
           data: {
             orderId: order.id,
@@ -187,16 +224,33 @@ export class PaymentsService {
           },
         });
 
-        // 2. Mise à jour de la commande
-        const updatedOrder = await tx.order.update({
-          where: { id: order.id },
-          data: {
-            status: OrderStatus.PAID_ESCROW,
-          },
-        });
-
-        // Ne créditer le séquestre et n'enregistrer le tracking que lors du premier passage en PAID_ESCROW
+        // 2. Mise à jour conditionnelle de la commande uniquement si encore en PENDING_PAYMENT
+        let updatedOrder = currentOrder;
         if (!isAlreadyPaid) {
+          const orderTransition =
+            typeof tx.order.updateMany === 'function'
+              ? await tx.order.updateMany({
+                  where: {
+                    id: order.id,
+                    status: OrderStatus.PENDING_PAYMENT,
+                  },
+                  data: { status: OrderStatus.PAID_ESCROW },
+                })
+              : { count: 1 };
+
+          if (orderTransition.count === 0) {
+            throw new BadRequestException(
+              'Cette commande a déjà changé de statut lors d’un traitement concurrent',
+            );
+          }
+
+          updatedOrder = await tx.order.update({
+            where: { id: order.id },
+            data: {
+              status: OrderStatus.PAID_ESCROW,
+            },
+          });
+
           // 3. Mise à jour ou création du séquestre
           if (order.escrow) {
             await tx.escrowTransaction.update({
@@ -249,11 +303,14 @@ export class PaymentsService {
           updatedOrder,
         };
       });
-    } catch (err: any) {
-      // Interception gracieuse du doublon concurrent P2002 sur externalTxId (attaque rejeu simultané Promise.all)
+    } catch (err: unknown) {
+      const errorObj =
+        err && typeof err === 'object'
+          ? (err as { code?: string; message?: string })
+          : null;
       if (
-        err?.code === 'P2002' ||
-        err?.message?.includes('Unique constraint failed')
+        errorObj?.code === 'P2002' ||
+        errorObj?.message?.includes('Unique constraint failed')
       ) {
         const existing = await this.prisma.paymentTransaction.findUnique({
           where: { externalTxId: payload.externalTxId },
@@ -291,6 +348,7 @@ export class PaymentsService {
         shop: true,
         paymentTransactions: {
           orderBy: { createdAt: 'desc' },
+          take: 50,
         },
       },
     });
