@@ -514,6 +514,53 @@ export class ShopsService {
   }
 
   /**
+   * Vue Super-Admin : toutes les boutiques avec statut KYC, forfait SaaS et propriétaire
+   */
+  async getAllShopsForAdmin() {
+    return this.prisma.shop.findMany({
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        city: true,
+        isActive: true,
+        isVerified: true,
+        kycStatus: true,
+        idCardNumber: true,
+        kycSubmittedAt: true,
+        kycVerifiedAt: true,
+        subscriptionPlan: true,
+        subscriptionStatus: true,
+        subscriptionEndDate: true,
+        whatsappNumber: true,
+        createdAt: true,
+        owner: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+          },
+        },
+        wallet: {
+          select: {
+            escrowBalanceFcfa: true,
+            availableBalanceFcfa: true,
+            totalEarnedFcfa: true,
+          },
+        },
+        _count: {
+          select: {
+            products: true,
+            orders: true,
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+  }
+
+  /**
    * Vitrine publique d'une boutique par son slug (Dev 1 - openboutik.sn/boutique/[slug])
    * SÉCURITÉ P0 : Sélection stricte des champs publics (exclusion CNI, numéros payout & données internes)
    */

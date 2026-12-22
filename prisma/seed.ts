@@ -59,22 +59,42 @@ async function main() {
   await prisma.shop.deleteMany();
   await prisma.user.deleteMany();
 
+  const isProduction = process.env.NODE_ENV === 'production';
+  const superAdminEmail =
+    process.env.SUPER_ADMIN_EMAIL?.trim() ||
+    (isProduction ? '' : 'admin@openboutik.sn');
+  const superAdminPhone =
+    process.env.SUPER_ADMIN_PHONE?.trim() ||
+    (isProduction ? '' : '+221770000001');
+  const superAdminPassword =
+    process.env.SUPER_ADMIN_PASSWORD?.trim() ||
+    (isProduction ? '' : 'Admin@OpenBoutik2026!');
+
+  if (
+    isProduction &&
+    (!superAdminEmail || !superAdminPhone || superAdminPassword.length < 12)
+  ) {
+    throw new Error(
+      'Variables SUPER_ADMIN_EMAIL, SUPER_ADMIN_PHONE et SUPER_ADMIN_PASSWORD (>= 12 caractères) obligatoires en production.',
+    );
+  }
+
   const salt = await bcrypt.genSalt(10);
   const defaultPasswordHash = await bcrypt.hash('Passer123!', salt);
-  const adminPasswordHash = await bcrypt.hash('Admin@OpenBoutik2026!', salt);
+  const adminPasswordHash = await bcrypt.hash(superAdminPassword, salt);
 
   // 1. Super-Admin (Pôle Équipe Dev & Opérations OpenBoutik)
   const superAdmin = await prisma.user.create({
     data: {
-      email: 'admin@openboutik.sn',
-      phone: '+221770000001',
+      email: superAdminEmail,
+      phone: superAdminPhone,
       fullName: 'Direction Super-Admin OpenBoutik',
       passwordHash: adminPasswordHash,
       role: Role.SUPER_ADMIN,
       acceptedTermsAt: new Date(),
     },
   });
-  console.log(`✅ Super-Admin créé : ${superAdmin.email} (${superAdmin.phone})`);
+  console.log(`Super-Admin créé : ${superAdmin.email} (${superAdmin.phone})`);
 
   // 2. Vendeur 1 : Moussa Diop (Boutique Teranga Mode - Médina, Dakar)
   const vendor1 = await prisma.user.create({

@@ -329,6 +329,18 @@ export class ShopsController {
     return this.shopsService.getVendorDashboard360(vendorId);
   }
 
+  @Get('admin/all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Liste complète des boutiques avec statut KYC et abonnement SaaS (Super-Admin)',
+    description: 'Renvoie toutes les boutiques (actives ou suspendues) avec leur statut KYC, forfait SaaS, propriétaire et solde séquestre.',
+  })
+  async getAllShopsForAdmin() {
+    return this.shopsService.getAllShopsForAdmin();
+  }
+
   @Patch('admin/:id/kyc')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.SUPER_ADMIN)
