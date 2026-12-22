@@ -304,6 +304,7 @@ export class OrdersService {
         grandTotalFcfa += totalAmountFcfa;
 
         // Privilège 0 % de commission pour les forfaits PRO et PREMIUM (en essai, actif ou grâce 72h)
+        // Modèle hybride : 3 % de commission sur le plan FREE (ou abonnement inactif), 0 % sur PRO et PREMIUM
         const hasZeroCommissionPrivilege =
           (shop.subscriptionPlan === SubscriptionPlan.PRO ||
             shop.subscriptionPlan === SubscriptionPlan.PREMIUM) &&
@@ -311,13 +312,12 @@ export class OrdersService {
             shop.subscriptionStatus === SubscriptionStatus.ACTIVE ||
             shop.subscriptionStatus === SubscriptionStatus.PAST_DUE);
 
-        const commissionRate = hasZeroCommissionPrivilege
+        const rate = hasZeroCommissionPrivilege
           ? this.getCommissionRate(shop.subscriptionPlan)
-          : 3;
+          : 0.03;
+        const commissionRate = Math.round(rate * 100);
         const commissionAmountFcfa =
-          commissionRate === 0
-            ? 0
-            : Math.round(discountedSubtotal * (commissionRate / 100));
+          rate === 0 ? 0 : Math.round(discountedSubtotal * rate);
         const netVendorAmountFcfa = discountedSubtotal - commissionAmountFcfa;
 
         // Génération cryptographique du code OTP Tiak-Tiak à 6 chiffres
@@ -1149,13 +1149,9 @@ export class OrdersService {
   }
 
   private getCommissionRate(plan: SubscriptionPlan): number {
-    switch (plan) {
-      case SubscriptionPlan.PREMIUM:
-      case SubscriptionPlan.PRO:
-        return 0;
-      case SubscriptionPlan.FREE:
-      default:
-        return 3;
+    if (plan === SubscriptionPlan.FREE) {
+      return 0.03;
     }
+    return 0;
   }
 }

@@ -127,7 +127,7 @@ export class SaveOnboardingStepDto {
   @ApiPropertyOptional({
     enum: SubscriptionPlan,
     example: SubscriptionPlan.FREE,
-    description: 'Plan d’abonnement choisi : FREE (4 % commission) ou PREMIUM (2 % commission) (Étape 5)',
+    description: 'Plan d’abonnement choisi : FREE (3% de commission par vente), PRO ou PREMIUM (0% de commission sur les ventes) (Étape 5)',
   })
   @IsOptional()
   @IsEnum(SubscriptionPlan)

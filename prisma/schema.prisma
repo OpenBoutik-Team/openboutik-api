@@ -236,7 +236,7 @@ model Shop {
   // Facturation SaaS, Essai 30j & Dunning Engine (Phase 5)
   subscriptionPlan         SubscriptionPlan   @default(FREE)
   subscriptionStatus       SubscriptionStatus @default(ACTIVE)
-  commissionRate           Float              @default(3.0)
+  commissionRate           Float              @default(0.0)
   gatewayFeeRate           Float              @default(1.0)
   hasUsedFreeTrial         Boolean            @default(false)
   trialStartedAt           DateTime?

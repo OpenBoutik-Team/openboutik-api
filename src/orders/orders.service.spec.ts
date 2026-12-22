@@ -62,11 +62,11 @@ describe('OrdersService (Unit Tests)', () => {
     service = module.get<OrdersService>(OrdersService);
   });
 
-  describe('Règles Métier des Commissions SaaS (Phase 5 : 0 % PRO/PREMIUM, 3 % FREE)', () => {
-    it('doit appliquer exactement 3 % de commission pour le plan FREE', () => {
+  describe('Règles Métier des Commissions SaaS (Modèle Hybride : 3 % FREE, 0 % PRO & PREMIUM)', () => {
+    it('doit appliquer 3 % de commission (0.03) pour le plan FREE', () => {
       const rate = (service as unknown as { getCommissionRate: (plan: SubscriptionPlan) => number })
         .getCommissionRate(SubscriptionPlan.FREE);
-      expect(rate).toBe(3);
+      expect(rate).toBe(0.03);
     });
 
     it('doit appliquer 0 % de commission pour le plan PRO', () => {
@@ -81,29 +81,32 @@ describe('OrdersService (Unit Tests)', () => {
       expect(rate).toBe(0);
     });
 
-    it('doit garantir l’intégrité financière stricte au FCFA près sans aucune perte de centime', () => {
-      // Test exhaustif sur une gamme de montants réels en FCFA (pairs, impairs, petits et grands)
+    it('doit appliquer 3 % sur le plan FREE et garantir 100 % des revenus aux plans PRO et PREMIUM', () => {
       const testAmounts = [
         500, 1000, 1235, 3333, 7777, 10000, 25000, 49999, 50000, 99999, 100000, 350000, 1000000,
       ];
-      const plans = [
-        { plan: SubscriptionPlan.FREE, rate: 3 },
-        { plan: SubscriptionPlan.PRO, rate: 0 },
-        { plan: SubscriptionPlan.PREMIUM, rate: 0 },
-      ];
+      const plans = [SubscriptionPlan.FREE, SubscriptionPlan.PRO, SubscriptionPlan.PREMIUM];
 
-      for (const { rate } of plans) {
+      for (const plan of plans) {
+        const rate = (service as unknown as { getCommissionRate: (p: SubscriptionPlan) => number })
+          .getCommissionRate(plan);
+        expect(rate).toBe(plan === SubscriptionPlan.FREE ? 0.03 : 0);
+
         for (const subtotal of testAmounts) {
-          const commissionAmountFcfa = Math.round(subtotal * (rate / 100));
+          const commissionAmountFcfa = Math.round(subtotal * rate);
           const netVendorAmountFcfa = subtotal - commissionAmountFcfa;
 
-          // Invariant financier fondamental : la somme de la commission et du net vendeur doit être égale au sous-total
+          if (plan === SubscriptionPlan.FREE) {
+            expect(commissionAmountFcfa).toBe(Math.round(subtotal * 0.03));
+            expect(commissionAmountFcfa).toBeGreaterThan(0);
+          } else {
+            expect(commissionAmountFcfa).toBe(0);
+            expect(netVendorAmountFcfa).toBe(subtotal);
+          }
+
           expect(commissionAmountFcfa + netVendorAmountFcfa).toBe(subtotal);
-          // Les montants doivent être des entiers stricts (FCFA sans décimales)
           expect(Number.isInteger(commissionAmountFcfa)).toBe(true);
           expect(Number.isInteger(netVendorAmountFcfa)).toBe(true);
-          expect(commissionAmountFcfa).toBeGreaterThanOrEqual(0);
-          expect(netVendorAmountFcfa).toBeGreaterThanOrEqual(0);
         }
       }
     });

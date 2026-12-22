@@ -58,8 +58,8 @@ export class SubscriptionNotificationService {
       `✅ *[OpenBoutik] Renouvellement Réussi !*\n\n` +
       `Bonjour *${payload.shopName}*,\n` +
       `Votre abonnement au forfait *${payload.plan}* (5 000 / 10 000 FCFA) a été renouvelé avec succès.\n\n` +
-      `💳 Montant débité sur votre Wallet : *${payload.amountFcfa.toLocaleString()} FCFA*\n` +
-      `💼 Nouveau solde disponible : *${payload.availableBalanceFcfa.toLocaleString()} FCFA*\n` +
+      `💳 Montant débité sur votre Wallet : *${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+      `💼 Nouveau solde disponible : *${payload.availableBalanceFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
       `📅 Prochaine échéance : *${formattedDate}*\n\n` +
       `Votre site dédié et votre commission 0 % restent pleinement actifs. Merci pour votre fidélité !\n` +
       `_L'équipe OpenBoutik Sénégal_`;
@@ -90,12 +90,12 @@ export class SubscriptionNotificationService {
       `⚠️ *[OpenBoutik] Alerte Renouvellement — Solde Insuffisant*\n\n` +
       `Bonjour *${payload.shopName}*,\n` +
       `Le prélèvement automatique de votre forfait *${payload.plan}* n'a pas pu aboutir car le solde de votre Wallet est insuffisant.\n\n` +
-      `💰 Solde actuel : *${payload.availableBalanceFcfa.toLocaleString()} FCFA*\n` +
-      `📌 Montant requis : *${payload.amountFcfa.toLocaleString()} FCFA*\n` +
-      `⚡ Manque à recharger : *${missing.toLocaleString()} FCFA*\n\n` +
+      `💰 Solde actuel : *${payload.availableBalanceFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+      `📌 Montant requis : *${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+      `⚡ Manque à recharger : *${missing.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n\n` +
       `🛡️ *Période de grâce accordée :*\n` +
       `Votre site dédié et votre commission 0 % restent maintenus jusqu'au *${graceDate}*.\n\n` +
-      `👉 *Action requise :* Veuillez recharger au moins ${missing.toLocaleString()} FCFA sur votre Wallet via Wave ou Orange Money depuis votre tableau de bord.\n` +
+      `👉 *Action requise :* Veuillez recharger au moins ${missing.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA sur votre Wallet via Wave ou Orange Money depuis votre tableau de bord.\n` +
       `_L'équipe OpenBoutik Sénégal_`;
 
     const smsMessage = `[OpenBoutik] Alerte "${payload.shopName}": Solde Wallet insuffisant (${payload.availableBalanceFcfa} FCFA). Rechargez ${missing} FCFA via Wave/OM avant le ${graceDate} pour eviter la suspension.`;
@@ -115,7 +115,7 @@ export class SubscriptionNotificationService {
       `🚨 *[OpenBoutik] DERNIER RAPPEL — Coupure dans 24h*\n\n` +
       `Boutique : *${payload.shopName}*\n` +
       `Il vous reste moins de 24 heures avant la suspension de votre site dédié et la perte de vos avantages 0 %.\n\n` +
-      `Rechargez votre Wallet de *${missing.toLocaleString()} FCFA* via Wave ou Orange Money dès maintenant pour sécuriser votre vitrine.\n` +
+      `Rechargez votre Wallet de *${missing.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA* via Wave ou Orange Money dès maintenant pour sécuriser votre vitrine.\n` +
       `_L'équipe OpenBoutik Sénégal_`;
 
     const smsMessage = `[OpenBoutik URGENT] Dernier rappel pour "${payload.shopName}": Plus que 24h avant suspension. Rechargez ${missing} FCFA sur votre Wallet pour garder votre site actif.`;
@@ -136,7 +136,7 @@ export class SubscriptionNotificationService {
       `• Votre sous-domaine dédié a été mis en veille.\n` +
       `• La commission standard de 3 % s'applique désormais sur vos ventes.\n\n` +
       `💡 *Comment réactiver immédiatement ?*\n` +
-      `Rechargez simplement votre Wallet (${payload.amountFcfa.toLocaleString()} FCFA) et cliquez sur "Réactiver mon forfait" dans votre tableau de bord.\n` +
+      `Rechargez simplement votre Wallet (${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA) et cliquez sur "Réactiver mon forfait" dans votre tableau de bord.\n` +
       `_L'équipe OpenBoutik Sénégal_`;
 
     const smsMessage = `[OpenBoutik] Delai de grace expire pour "${payload.shopName}". Votre boutique est passee en mode Gratuit. Rechargez votre Wallet pour reactiver votre site dedie en 1 clic.`;
@@ -173,10 +173,10 @@ export class SubscriptionNotificationService {
         `🔔 *[OpenBoutik] Rappel ${contextTitle} (${durationLabel})*\n\n` +
         `Bonjour *${payload.shopName}*,\n` +
         `Votre ${payload.isTrial ? "mois d'essai gratuit sur le" : 'abonnement au'} forfait *${payload.plan}* arrive à échéance le *${formattedDate}*.\n\n` +
-        `💰 Tarif mensuel : *${payload.amountFcfa.toLocaleString()} FCFA*\n` +
-        `💼 Solde disponible sur votre Wallet : *${payload.availableBalanceFcfa.toLocaleString()} FCFA*\n\n` +
+        `💰 Tarif mensuel : *${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+        `💼 Solde disponible sur votre Wallet : *${payload.availableBalanceFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n\n` +
         `✅ *Votre solde est suffisant !*\n` +
-        `Le prélèvement de ${payload.amountFcfa.toLocaleString()} FCFA sera exécuté automatiquement le ${formattedDate}.\n` +
+        `Le prélèvement de ${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA sera exécuté automatiquement le ${formattedDate}.\n` +
         `Votre site dédié et votre commission 0 % resteront pleinement actifs sans interruption.\n` +
         `_L'équipe OpenBoutik Sénégal_`;
 
@@ -186,9 +186,9 @@ export class SubscriptionNotificationService {
         `🔔 *[OpenBoutik] Rappel ${contextTitle} (${durationLabel})*\n\n` +
         `Bonjour *${payload.shopName}*,\n` +
         `Votre ${payload.isTrial ? "mois d'essai gratuit sur le" : 'abonnement au'} forfait *${payload.plan}* arrive à échéance le *${formattedDate}*.\n\n` +
-        `💰 Tarif mensuel : *${payload.amountFcfa.toLocaleString()} FCFA*\n` +
-        `💼 Solde actuel sur votre Wallet : *${payload.availableBalanceFcfa.toLocaleString()} FCFA*\n` +
-        `⚡ Montant à recharger : *${missing.toLocaleString()} FCFA*\n\n` +
+        `💰 Tarif mensuel : *${payload.amountFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+        `💼 Solde actuel sur votre Wallet : *${payload.availableBalanceFcfa.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n` +
+        `⚡ Montant à recharger : *${missing.toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} FCFA*\n\n` +
         `👉 *Action recommandée :*\n` +
         `Pensez à recharger votre Wallet via Wave ou Orange Money depuis votre tableau de bord avant le ${formattedDate} pour conserver votre site dédié et vos avantages 0 %.\n` +
         `_L'équipe OpenBoutik Sénégal_`;
